@@ -134,7 +134,28 @@ def _sensitive_path(p):
     return bool(p) and bool(SENSITIVE.search(p)) and not SAFE_SUFFIX.search(p)
 
 
+_RUNNERS = re.compile(r"\b(?:sh|bash|zsh|dash|ksh|python[\d.]*|node|nodejs|ruby|perl|php|source|eval|exec)\b")
+_HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+_WRITE_TARGET = re.compile(r"(?:>>?|\btee(?:[ \t]+-a)?)[ \t]*[\"']?" + SENSITIVE.pattern)
+
+
+def _inert(cmd):
+    """Drop text that only writes or mentions a secrets file without reading it: heredoc bodies that are
+    not run or expanded, write targets (`>> .env`), and echo/printf of plain text."""
+    def heredoc(m):
+        head = cmd[cmd.rfind("\n", 0, m.start()) + 1:m.start()]
+        run = _RUNNERS.search(head) or "$(" in m[3] or "`" in m[3]
+        return m[0] if run else cmd_marker
+    cmd_marker = "<heredoc>"
+    cmd = _HEREDOC.sub(heredoc, cmd)
+    cmd = _WRITE_TARGET.sub("<write-target>", cmd)
+    if re.match(r"\s*(?:echo|printf)\b", cmd) and not re.search(r"[`$|;&<]", cmd):
+        return ""
+    return cmd
+
+
 def _bash_mentions_sensitive(cmd):
+    cmd = _inert(cmd)
     return any(_sensitive_path(m.group(0)) for view in variants(cmd) for m in SENSITIVE.finditer(view))
 
 

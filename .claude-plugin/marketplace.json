@@ -1,5 +1,19 @@
 {
   "name": "secretguard-local",
-  "owner": { "name": "local" },
-  "plugins": [ { "name": "secretguard", "source": "./", "description": "Secret scrubbing + hook fuzzing for coding agents" } ]
+  "owner": {
+    "name": "JTHCode",
+    "url": "https://github.com/JTHCode"
+  },
+  "plugins": [
+    {
+      "name": "secretguard",
+      "source": "./",
+      "description": "Secret scrubbing + hook fuzzing for coding agents",
+      "author": {
+        "name": "JTHCode",
+        "url": "https://github.com/JTHCode"
+      }
+    }
+  ],
+  "description": "Secret scrubbing and self-testing for Claude Code and Codex"
 }

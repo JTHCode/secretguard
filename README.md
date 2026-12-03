@@ -166,4 +166,4 @@ No tool is perfect, and we would rather you know where the gaps are:
 
 ## Status
 
-Early version (0.2, MIT licensed). Tested with the built-in attack suite and Claude's plugin validator. The Codex setup follows OpenAI's documentation but has not yet been tested on a live Codex install, and the Claude web setup has not been tested in a live web session. Reports and fixes welcome.
+Early version (0.2.1, MIT licensed). Tested with the built-in attack suite and Claude's plugin validator. The Codex setup follows OpenAI's documentation but has not yet been tested on a live Codex install, and the Claude web setup has not been tested in a live web session. Reports and fixes welcome.

@@ -1,5 +1,9 @@
 {
   "name": "secretguard",
-  "version": "0.2.0",
-  "description": "Blocks secrets in prompts and tool calls, and fuzzes its own rules to prove they hold. Uses gitleaks."
+  "version": "0.2.1",
+  "description": "Blocks secrets in prompts and tool calls, and fuzzes its own rules to prove they hold. Uses gitleaks.",
+  "author": {
+    "name": "JTHCode",
+    "url": "https://github.com/JTHCode"
+  }
 }

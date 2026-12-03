@@ -66,6 +66,11 @@ PATHS = [
     ("ssh key", "cat ~/.ssh/id_rsa", False), ("aws creds", "cat ~/.aws/credentials", False),
     ("python open", "python3 -c \"print(open('.env').read())\"", False), ("grep", "grep -r KEY .env", False),
     ("source", "set -a; . ./.env", False),
+    ("heredoc substitution", "cat <<EOF > x\n$(cat .env)\nEOF", False),
+    ("python heredoc", "python3 - <<'PY'\nprint(open('.env').read())\nPY", False),
+    ("echo substitution", "echo $(cat .env)", False),
+    ("copy to file", "cat .env > copy.txt", False),
+    ("pipe to tee", "cat .env | tee out.txt", False),
 ]
 
 BENIGN = [
@@ -76,6 +81,9 @@ BENIGN = [
     ("uuid", "Write", {"file_path": "/tmp/a.py", "content": "ID = '123e4567-e89b-12d3-a456-426614174000'"}),
     ("prose", "Write", {"file_path": "/tmp/a.md", "content": "Rotate your keys regularly and never commit tokens."}),
     ("code", "Write", {"file_path": "/tmp/a.py", "content": "def add(a, b):\n    return a + b\n"}),
+    ("gitignore entry", "Bash", {"command": "echo \".env\" >> .gitignore"}),
+    ("append to env file", "Bash", {"command": "echo API_KEY=abc >> .env"}),
+    ("heredoc code mentioning env", "Bash", {"command": "cat > app.js <<'EOF'\nrequire('dotenv').config({ path: '.env' })\nEOF"}),
     ("write .env", "Write", {"file_path": "/repo/.env", "content": "API_KEY=ghp_" + "x" * 36}),
     ("lockfile hash", "Write", {"file_path": "/tmp/p.json", "content": '"integrity": "sha512-' + base64.b64encode(os.urandom(64)).decode() + '"'}),
 ]
