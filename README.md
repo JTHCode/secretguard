@@ -47,12 +47,11 @@ Things it deliberately lets through: writing to your `.env` file (that is normal
 
 ## Before you install
 
-You need:
+You only need **Python 3**, which most computers already have. Check with `python3 --version`.
 
-1. **Python 3** (most computers already have it). Check with `python3 --version`.
-2. **gitleaks** (recommended). It makes the checking much broader. Without it secretguard still works, but with a smaller set of checks, and it will tell you so when a session starts.
-   - Mac: `brew install gitleaks`
-   - Linux and Windows: see the [gitleaks install page](https://github.com/gitleaks/gitleaks#installing)
+Everything else sets itself up. The first time you start a session, secretguard quietly downloads [gitleaks](https://github.com/gitleaks/gitleaks) (a well-known open source secret scanner) in the background, so you get the broadest checking without installing anything by hand. Until the download finishes, and if it can't download for any reason, secretguard keeps protecting you with its built-in checks.
+
+**What gets downloaded, exactly:** one file, gitleaks 8.30.0, from the official `github.com/gitleaks/gitleaks` releases page, over HTTPS, one time. It is checked against a fingerprint (SHA-256) that is written into secretguard's code, and if it doesn't match, it is thrown away. It is saved in the plugin's own data folder and nowhere else. Already have gitleaks installed? secretguard uses yours and downloads nothing. Don't want any download? Set `SECRETGUARD_NO_DOWNLOAD=1`.
 
 > The plugin lives at https://github.com/JTHCode/secretguard. The steps below use that address. Installing from a folder on your own computer? Use the folder path instead.
 
@@ -92,7 +91,7 @@ On the web, each session runs on a fresh cloud computer, so the plugin has to be
    }
    ```
 2. Commit that file. Every web session on that project now loads the plugin.
-3. For full coverage, add gitleaks to your environment's setup script (cloud environment settings). This is optional; without it you get the narrower built-in checks.
+3. That's it. The first session downloads gitleaks by itself. If your cloud environment blocks `github.com` downloads, secretguard still works with its built-in checks and tells you so at the start of the session. To get the full checks, allow `github.com` in your environment's network settings.
 
 Python is already available on the Claude web environment.
 
@@ -107,14 +106,14 @@ Codex plugin support is newer and still changing, so the most reliable method is
    {
      "hooks": {
        "UserPromptSubmit": [
-         { "hooks": [ { "type": "command", "command": "python3 /ABSOLUTE/PATH/secretguard/scripts/guard.py" } ] }
+         { "hooks": [ { "type": "command", "command": "sh /ABSOLUTE/PATH/secretguard/scripts/run.sh" } ] }
        ],
        "PreToolUse": [
          { "matcher": "Bash|Read|Write|Edit|apply_patch",
-           "hooks": [ { "type": "command", "command": "python3 /ABSOLUTE/PATH/secretguard/scripts/guard.py" } ] }
+           "hooks": [ { "type": "command", "command": "sh /ABSOLUTE/PATH/secretguard/scripts/run.sh" } ] }
        ],
        "SessionStart": [
-         { "hooks": [ { "type": "command", "command": "python3 /ABSOLUTE/PATH/secretguard/scripts/guard.py --selftest --quiet" } ] }
+         { "hooks": [ { "type": "command", "command": "sh /ABSOLUTE/PATH/secretguard/scripts/run.sh --session-start" } ] }
        ]
      }
    }
@@ -132,10 +131,10 @@ If your version of Codex supports installing plugins directly, you can use the f
 **1. Quick check.** In a terminal, from the secretguard folder:
 
 ```
-python3 scripts/guard.py --selftest
+sh scripts/run.sh --selftest
 ```
 
-You should see `secretguard: ok (gitleaks + regex)`. If it says "regex-only", gitleaks is not installed.
+You should see `secretguard: ok (gitleaks + built-in checks)`. If it says "built-in checks only", gitleaks has not been downloaded yet; run `sh scripts/run.sh --setup` to fetch it now.
 
 **2. Try to fool it.** Run the built-in attack test:
 
@@ -143,7 +142,7 @@ You should see `secretguard: ok (gitleaks + regex)`. If it says "regex-only", gi
 python3 scripts/fuzz.py
 ```
 
-It tries about 600 disguised fake secrets and prints something like `BYPASSES: 0`. If anything gets through, it shows you exactly what.
+It tries about 600 disguised fake secrets and prints something like `caught: 571   BYPASSES: 0`. If anything gets through, it shows you exactly what.
 
 **3. Ask your assistant to do it.** In either tool, just say: *"Run the secretguard-fuzz skill."*
 
@@ -153,17 +152,18 @@ It tries about 600 disguised fake secrets and prints something like `BYPASSES: 0
 
 No tool is perfect, and we would rather you know where the gaps are:
 
-- **A determined attacker can still win.** Secrets that are built up piece by piece while a command runs (for example, joining two variables together) cannot be spotted by reading the text. The test lists these as "known limits".
+- **A determined attacker can still win.** Secrets that are built up piece by piece while a command runs (for example, joining two variables together) cannot be spotted by reading the text.
 - **It checks what goes in, not what comes back.** If a command prints a secret, secretguard cannot erase it from the assistant's view after the fact.
 - **It does not watch every tool.** Connected tools (MCP) and web access are not covered yet.
-- **Windows:** needs `python3` to be on your PATH.
+- **Windows:** needs Python 3 (`python3`, `python` or `py`) and a `sh` shell, which comes with Git for Windows.
 - **It is a safety net, not a substitute for good habits.** Keep secrets in environment variables or a secret manager, and rotate any key you think leaked.
 
 ## Tuning
 
 - **Turn it off for one session on purpose:** set `SECRETGUARD_OFF=1`.
+- **No automatic download:** set `SECRETGUARD_NO_DOWNLOAD=1` and secretguard uses its built-in checks (or your own gitleaks, if you have one).
 - **Blocked something harmless?** It tells you which rule fired. You can run the command yourself in your own terminal.
 
 ## Status
 
-Early version (0.1, MIT licensed). Tested with the built-in attack suite and Claude's plugin validator. The Codex setup follows OpenAI's documentation but has not yet been tested on a live Codex install, and the Claude web setup has not been tested in a live web session. Reports and fixes welcome.
+Early version (0.2, MIT licensed). Tested with the built-in attack suite and Claude's plugin validator. The Codex setup follows OpenAI's documentation but has not yet been tested on a live Codex install, and the Claude web setup has not been tested in a live web session. Reports and fixes welcome.

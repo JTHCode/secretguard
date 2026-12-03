@@ -3,9 +3,23 @@
 
 Blocks secrets in prompts and tool calls. Stdlib only; uses gitleaks when installed,
 always runs a small regex pack too. Exit 2 = block (reason on stderr), 0 = allow.
-Modes: (default) hook; --selftest [--quiet] health check.
+Modes: (default) hook; --selftest [--quiet] health check; --session-start (SessionStart hook);
+--setup [--quiet] download gitleaks now.
 """
-import base64, binascii, glob, json, os, re, shutil, subprocess, sys, unicodedata, urllib.parse
+import base64, binascii, codecs, glob, hashlib, io, json, os, platform, re, shutil, subprocess, sys
+import tarfile, time, unicodedata, urllib.parse, urllib.request, zipfile
+
+# gitleaks is downloaded once, from the official release, only if it is not already installed.
+# Pinned version + SHA-256 (from the release's own checksums file); a mismatch is refused.
+GL_VERSION = "8.30.0"
+GL_PINNED = {
+    "linux_x64": ("gitleaks_8.30.0_linux_x64.tar.gz", "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e"),
+    "linux_arm64": ("gitleaks_8.30.0_linux_arm64.tar.gz", "b4cbbb6ddf7d1b2a603088cd03a4e3f7ce48ee7fd449b51f7de6ee2906f5fa2f"),
+    "darwin_x64": ("gitleaks_8.30.0_darwin_x64.tar.gz", "ca221d012d247080c2f6f61f4b7a83bffa2453806b0c195c795bbe9a8c775ed5"),
+    "darwin_arm64": ("gitleaks_8.30.0_darwin_arm64.tar.gz", "b251ab2bcd4cd8ba9e56ff37698c033ebf38582b477d21ebd86586d927cf87e7"),
+    "windows_x64": ("gitleaks_8.30.0_windows_x64.zip", "54fe94f644b832dd08e8c3a5915efb3bfa862386d59fb27ca0792cb687a83573"),
+}
+EXE = "gitleaks.exe" if os.name == "nt" else "gitleaks"
 
 # High-confidence patterns only; gitleaks supplies breadth when present.
 PACK = {
@@ -60,6 +74,7 @@ def variants(text):
     v.add(t)
     v.add(re.sub(r"\s+", "", t))                  # line-wrapped / space-split
     v.add(t[::-1])                                # echo <reversed> | rev
+    v.add(codecs.encode(t, "rot13"))              # echo <scrambled> | tr a-zA-Z n-za-mN-ZA-M
     for base in list(v):
         for tok in re.findall(r"[A-Za-z0-9+/_=-]{16,}", base):
             try:
@@ -74,8 +89,18 @@ def variants(text):
     return v
 
 
+def _data_dir():
+    return (os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("PLUGIN_DATA")
+            or os.path.join(os.path.expanduser("~"), ".cache", "secretguard"))
+
+
+def _exe():
+    own = os.path.join(_data_dir(), "bin", EXE)
+    return shutil.which("gitleaks") or (own if os.path.isfile(own) else None)
+
+
 def _gitleaks(blob):
-    exe = shutil.which("gitleaks")
+    exe = _exe()
     if not exe:
         return None
     try:
@@ -155,20 +180,84 @@ def decide(ev):
 
 def selftest(quiet):
     fake = "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fH3jL5"
-    engine = "gitleaks" if shutil.which("gitleaks") else "regex-only"
     ok = bool(scan(f'x="{fake}"')) and decide({"hook_event_name": "PreToolUse", "tool_name": "Bash",
                                                 "tool_input": {"command": "cat .env"}}) is not None
     if not ok:
         print("secretguard: SELF-TEST FAILED, the guard is NOT protecting you", file=sys.stderr)
         return 1
-    if engine == "regex-only":
-        print("secretguard: gitleaks not found; running regex-only (narrower coverage). Install gitleaks for full coverage.")
-    elif not quiet:
-        print("secretguard: ok (gitleaks + regex)")
+    if not quiet:
+        print("secretguard: ok (gitleaks + built-in checks)" if _exe() else "secretguard: ok (built-in checks only; run --setup to add gitleaks)")
     return 0
 
 
+def _platform():
+    arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower())
+    return f"{platform.system().lower()}_{arch}"
+
+
+def setup(quiet):
+    """Download the pinned gitleaks into the plugin data dir. Returns 0 on success."""
+    marker = os.path.join(_data_dir(), "setup-failed")
+    try:
+        if _exe():
+            return 0
+        key = _platform()
+        if key not in GL_PINNED:
+            raise RuntimeError(f"no pinned gitleaks build for {key}")
+        name, sha = GL_PINNED[key]
+        url = f"https://github.com/gitleaks/gitleaks/releases/download/v{GL_VERSION}/{name}"
+        with urllib.request.urlopen(url, timeout=60) as r:
+            blob = r.read()
+        if hashlib.sha256(blob).hexdigest() != sha:
+            raise RuntimeError("checksum mismatch, refusing to install")
+        if name.endswith(".zip"):
+            data = zipfile.ZipFile(io.BytesIO(blob)).read(EXE)
+        else:
+            data = tarfile.open(fileobj=io.BytesIO(blob)).extractfile("gitleaks").read()
+        bindir = os.path.join(_data_dir(), "bin")
+        os.makedirs(bindir, exist_ok=True)
+        tmp = os.path.join(bindir, f"{EXE}.{os.getpid()}.tmp")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, os.path.join(bindir, EXE))
+        if os.path.exists(marker):
+            os.remove(marker)
+        if not quiet:
+            print(f"secretguard: installed gitleaks {GL_VERSION} to {bindir}")
+        return 0
+    except Exception as e:
+        try:
+            os.makedirs(_data_dir(), exist_ok=True)
+            open(marker, "w").write(f"{e}\n")
+        except OSError:
+            pass
+        if not quiet:
+            print(f"secretguard: could not set up gitleaks ({e}); using built-in checks only", file=sys.stderr)
+        return 1
+
+
+def session_start():
+    """One-time setup, then a silent health check. Never blocks: the download runs in the background."""
+    if not _exe():
+        marker = os.path.join(_data_dir(), "setup-failed")
+        if os.environ.get("SECRETGUARD_NO_DOWNLOAD") == "1":
+            print("secretguard: using built-in checks only (gitleaks download is switched off).")
+        elif os.path.exists(marker) and time.time() - os.path.getmtime(marker) < 86400:
+            print(f"secretguard: using built-in checks only (gitleaks setup failed: {open(marker).read().strip()}).")
+        else:
+            kw = {"creationflags": 0x00000208} if os.name == "nt" else {"start_new_session": True}
+            subprocess.Popen([sys.executable, os.path.abspath(__file__), "--setup", "--quiet"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+            print("secretguard: setting up gitleaks (one time, in the background). Built-in checks are active meanwhile.")
+    return selftest(True)
+
+
 def main():
+    if "--session-start" in sys.argv:
+        sys.exit(session_start())
+    if "--setup" in sys.argv:
+        sys.exit(setup("--quiet" in sys.argv))
     if "--selftest" in sys.argv:
         sys.exit(selftest("--quiet" in sys.argv))
     if os.environ.get("SECRETGUARD_OFF") == "1":

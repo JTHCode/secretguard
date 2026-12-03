@@ -2,14 +2,14 @@
   "description": "secretguard: block secrets in prompts and tool calls (Claude Code + Codex)",
   "hooks": {
     "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\"", "timeout": 30 } ] }
+      { "hooks": [ { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\"", "timeout": 30 } ] }
     ],
     "PreToolUse": [
       { "matcher": "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|apply_patch",
-        "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\"", "timeout": 30 } ] }
+        "hooks": [ { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\"", "timeout": 30 } ] }
     ],
     "SessionStart": [
-      { "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" --selftest --quiet", "timeout": 30 } ] }
+      { "hooks": [ { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" --session-start", "timeout": 30 } ] }
     ]
   }
 }

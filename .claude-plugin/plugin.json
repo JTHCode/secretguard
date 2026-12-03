@@ -1,5 +1,5 @@
 {
   "name": "secretguard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Blocks secrets in prompts and tool calls, and fuzzes its own rules to prove they hold. Uses gitleaks."
 }

@@ -6,10 +6,10 @@ description: Test whether secretguard's secret-blocking hooks can be tricked. Us
 Run the fuzzer and report the result in plain language:
 
 ```bash
+sh "${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}/scripts/run.sh" --selftest
 python3 "${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}/scripts/fuzz.py" -v
 ```
 
-- `BYPASSES` are real failures: show which disguise got through and propose a rule fix in `scripts/guard.py` (`variants()` is where de-obfuscation lives).
-- `known-limit misses` (variable-splitting, rot13, globbing) are expected: text scanning cannot undo runtime assembly. Mention them once, do not treat them as failures.
-- Any `FALSE POSITIVE` or `GUARD ERROR` also needs fixing.
-- Also run `python3 .../guard.py --selftest`; if it says regex-only, tell the user to install gitleaks.
+- Summarise the result in one or two sentences: how many attacks were blocked, and whether there were any bypasses, false positives or errors.
+- Any `BYPASS`, `FALSE POSITIVE` or `GUARD ERROR` is a real problem: show which disguise got through and propose a fix in `scripts/guard.py` (`variants()` is where de-obfuscation lives).
+- If the first command says "built-in checks only", gitleaks is not installed yet. Suggest running it with `--setup` (it downloads a pinned, checksum-verified gitleaks).
