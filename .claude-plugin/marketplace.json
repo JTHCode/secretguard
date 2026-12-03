@@ -1,0 +1,5 @@
+{
+  "name": "secretguard-local",
+  "owner": { "name": "local" },
+  "plugins": [ { "name": "secretguard", "source": "./", "description": "Secret scrubbing + hook fuzzing for coding agents" } ]
+}
