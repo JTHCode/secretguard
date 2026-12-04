@@ -1,4 +1,4 @@
-# secretguard
+# SecretGuard
 
 **Local checks for accidental credential exposure in Claude Code and Codex.**
 
