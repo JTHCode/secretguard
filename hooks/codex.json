@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [
+        { "type": "command", "command": "sh \"$PLUGIN_ROOT/scripts/run.sh\" --codex", "command_windows": "py -3 \"$env:PLUGIN_ROOT/scripts/guard.py\" --codex", "timeout": 30 }
+      ] }
+    ],
+    "PreToolUse": [
+      { "hooks": [
+        { "type": "command", "command": "sh \"$PLUGIN_ROOT/scripts/run.sh\" --codex", "command_windows": "py -3 \"$env:PLUGIN_ROOT/scripts/guard.py\" --codex", "timeout": 30 }
+      ] }
+    ],
+    "PostToolUse": [
+      { "hooks": [
+        { "type": "command", "command": "sh \"$PLUGIN_ROOT/scripts/run.sh\" --codex", "command_windows": "py -3 \"$env:PLUGIN_ROOT/scripts/guard.py\" --codex", "timeout": 30 }
+      ] }
+    ],
+    "SessionStart": [
+      { "hooks": [
+        { "type": "command", "command": "sh \"$PLUGIN_ROOT/scripts/run.sh\" --codex --session-start", "command_windows": "py -3 \"$env:PLUGIN_ROOT/scripts/guard.py\" --codex --session-start", "timeout": 30 }
+      ] }
+    ]
+  }
+}

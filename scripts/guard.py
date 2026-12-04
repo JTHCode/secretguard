@@ -6,8 +6,10 @@ always runs a small regex pack too. Exit 2 = block (reason on stderr), 0 = allow
 Modes: (default) hook; --selftest [--quiet] health check; --session-start (SessionStart hook);
 --setup [--quiet] download gitleaks now.
 """
-import base64, binascii, codecs, glob, hashlib, io, json, os, platform, re, shutil, subprocess, sys
+import base64, binascii, codecs, hashlib, io, json, os, platform, re, shutil, subprocess, sys
 import tarfile, time, unicodedata, urllib.parse, urllib.request, zipfile
+
+from paths import SENSITIVE, env_guide, git_settings, safe_file_operation, sensitive_path, shell_words
 
 # gitleaks is downloaded once, from the official release, only if it is not already installed.
 # Pinned version + SHA-256 (from the release's own checksums file); a mismatch is refused.
@@ -30,16 +32,16 @@ PACK = {
     "slack-token": r"\bxox[abprs]-[A-Za-z0-9-]{20,}",
     "stripe-key": r"\b[sr]k_live_[A-Za-z0-9]{20,}",
     "google-key": r"\bAIza[0-9A-Za-z_\-]{35}\b",
-    "private-key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "private-key": r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[ \t]*(?:\r?\n[+ \t]*)?[A-Za-z0-9+/]{16,}",
     "jwt": r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
 }
 PACK = {k: re.compile(v) for k, v in PACK.items()}
 
-SENSITIVE = re.compile(
-    r"(?<![\w.-])(?:[\w./~$-]*/)?(?:\.env(?:\.[\w.-]+)?|\.npmrc|\.netrc|\.pgpass|id_(?:rsa|ed25519|ecdsa|dsa)"
-    r"|\.aws/credentials|[\w.-]+\.(?:pem|p12|pfx))(?![\w-])")
-SAFE_SUFFIX = re.compile(r"\.(?:example|sample|template|dist)$")
 FILE_TOOLS = {"Read", "Write", "Edit", "MultiEdit", "NotebookEdit"}
+FIXTURE_MARKERS = re.compile(r"\b(?:ghp_X{36}|sk-A{32})\b")
+PEM_HEADER = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+PEM_PAYLOAD = re.compile(r"[ \t]*(?:\r?\n[+ \t]*)?(?:[A-Za-z0-9+/]{16,}|Proc-Type:|DEK-Info:)")
+GL_DETECTION = 42
 
 
 def _strings(o):
@@ -102,36 +104,57 @@ def _exe():
 def _gitleaks(blob):
     exe = _exe()
     if not exe:
-        return None
+        return "", ""
     try:
         r = subprocess.run([exe, "stdin", "--no-banner", "--no-color", "--redact", "--log-level", "error",
+                            "--exit-code", str(GL_DETECTION),
                             "--report-format", "json", "--report-path", "-"],
-                           input=blob, capture_output=True, text=True, timeout=20)
-        if r.returncode == 1:
+                           input=blob, capture_output=True, encoding="utf-8", errors="replace", timeout=20)
+        if r.returncode == GL_DETECTION:
             try:
-                return json.loads(r.stdout)[0].get("RuleID", "gitleaks")
-            except Exception:
-                return "gitleaks"
-        return "" if r.returncode == 0 else None
-    except Exception:
-        return None
+                rule = json.loads(r.stdout)[0].get("RuleID", "gitleaks")
+            except (ValueError, IndexError, AttributeError, TypeError):
+                rule = "gitleaks"
+            return (rule if isinstance(rule, str) and re.fullmatch(r"[\w-]{1,100}", rule) else "gitleaks"), ""
+        return "", "" if r.returncode == 0 else f"Gitleaks exited with status {r.returncode}"
+    except (OSError, subprocess.SubprocessError):
+        return "", "Gitleaks could not complete the scan"
+
+
+def _unsigned_jwt(match):
+    header = match[0].split('.', 1)[0]
+    try:
+        data = json.loads(base64.urlsafe_b64decode(header + '=' * (-len(header) % 4)))
+        return isinstance(data, dict) and data.get('alg') == 'none'
+    except (ValueError, UnicodeError):
+        return False
+
+
+def _ignore_fixtures(text):
+    text = FIXTURE_MARKERS.sub('[placeholder]', text)
+    return PACK['jwt'].sub(lambda m: '[unsigned JWT]' if _unsigned_jwt(m) else m[0], text)
+
+
+def _mask_pem_headers(view):
+    return PEM_HEADER.sub(lambda m: m[0] if PEM_PAYLOAD.match(view, m.end()) else '[PEM header]', view)
 
 
 def scan(*texts):
     """Return a rule name if any text (or a de-obfuscated view) looks like a secret, else ''.
     Each text is de-obfuscated on its own so a neighbouring field can't glue onto it."""
+    if not any(texts):
+        return ""
     views = set()
     for t in texts:
-        views |= variants(t)
+        views |= variants(_ignore_fixtures(t))
     for view in views:
         for name, rx in PACK.items():
             if rx.search(view):
                 return name
-    return _gitleaks("\n".join(views)) or ""
-
-
-def _sensitive_path(p):
-    return bool(p) and bool(SENSITIVE.search(p)) and not SAFE_SUFFIX.search(p)
+    hit, error = _gitleaks("\n".join(sorted(_mask_pem_headers(view) for view in views)))
+    if error:
+        print(f"secretguard: {error}; only built-in checks completed", file=sys.stderr)
+    return hit
 
 
 _RUNNERS = re.compile(r"\b(?:sh|bash|zsh|dash|ksh|python[\d.]*|node|nodejs|ruby|perl|php|source|eval|exec)\b")
@@ -154,22 +177,9 @@ def _inert(cmd):
     return cmd
 
 
-def _bash_mentions_sensitive(cmd):
+def _bash_mentions_sensitive(cmd, cwd):
     cmd = _inert(cmd)
-    return any(_sensitive_path(m.group(0)) for view in variants(cmd) for m in SENSITIVE.finditer(view))
-
-
-def _scan_settings(cwd):
-    pats = [".claude/settings*.json", ".codex/*.json", ".codex/*.toml", ".mcp.json"]
-    for pat in pats:
-        for f in glob.glob(os.path.join(cwd or ".", pat)):
-            try:
-                hit = scan(open(f, errors="replace").read())
-            except OSError:
-                continue
-            if hit:
-                return f, hit
-    return None
+    return any(sensitive_path(m.group(0), cwd) for view in variants(cmd) for m in SENSITIVE.finditer(view))
 
 
 def decide(ev):
@@ -182,19 +192,25 @@ def decide(ev):
         return None
     ti = ev.get("tool_input") or {}
     path = ti.get("file_path") or ti.get("path") or ""
+    cwd = ev.get("cwd")
     if tool in FILE_TOOLS:
-        if _sensitive_path(path):
+        if sensitive_path(path, cwd):
             if tool == "Read":
+                doc = env_guide(path, cwd)
+                if doc and not scan(doc):
+                    return None
                 return "sensitive-file", f"reading {os.path.basename(path)} would expose its secrets to the model"
             return None  # writing a secrets file is normal; don't scan its content
     cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
-    if cmd:
-        if tool == "Bash" and _bash_mentions_sensitive(cmd):
+    if cmd and tool in {"Bash", "PowerShell"}:
+        words = shell_words(cmd)
+        if not safe_file_operation(words, cwd) and _bash_mentions_sensitive(cmd, cwd):
             return "sensitive-file", "this command touches a secrets file (.env, ssh key, credentials); run it yourself instead"
-        if tool == "Bash" and re.search(r"\bgit\b[^|;&\n]*\b(commit|push|add)\b", cmd):
-            found = _scan_settings(ev.get("cwd"))
-            if found:
-                return found[1], f"{found[0]} contains a possible secret (saved permission rules?); remove it before committing"
+        if len(words) > 1 and words[0] == "git" and words[1] in {"add", "commit", "push"}:
+            for filename, content in git_settings(cwd, words):
+                hit = scan(content)
+                if hit:
+                    return hit, f"Git settings file {filename} contains a possible secret"
     hit = scan(*_strings(ti))
     return (hit, "tool input contains a possible secret; use an env var or secret manager instead") if hit else None
 
@@ -206,8 +222,17 @@ def selftest(quiet):
     if not ok:
         print("secretguard: SELF-TEST FAILED, the guard is NOT protecting you", file=sys.stderr)
         return 1
-    if not quiet:
-        print("secretguard: ok (gitleaks + built-in checks)" if _exe() else "secretguard: ok (built-in checks only; run --setup to add gitleaks)")
+    if _exe():
+        clean, error = _gitleaks("A clean SecretGuard health check.")
+        fixture = "sk_test_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fH3jL5"
+        detected, fixture_error = _gitleaks(fixture) if not error else ("", "")
+        if error or fixture_error or clean or not detected:
+            print("secretguard: Gitleaks health check failed; only built-in checks are active", file=sys.stderr)
+            return 1
+        if not quiet:
+            print("secretguard: ok (gitleaks + built-in checks)")
+    elif not quiet:
+        print("secretguard: ok (built-in checks only; run --setup to add gitleaks)")
     return 0
 
 
@@ -258,36 +283,75 @@ def setup(quiet):
         return 1
 
 
-def session_start():
+def session_start(codex=False):
     """One-time setup, then a silent health check. Never blocks: the download runs in the background."""
+    notice = ""
     if not _exe():
         marker = os.path.join(_data_dir(), "setup-failed")
         if os.environ.get("SECRETGUARD_NO_DOWNLOAD") == "1":
-            print("secretguard: using built-in checks only (gitleaks download is switched off).")
+            notice = "secretguard: using built-in checks only (Gitleaks download is switched off)."
         elif os.path.exists(marker) and time.time() - os.path.getmtime(marker) < 86400:
-            print(f"secretguard: using built-in checks only (gitleaks setup failed: {open(marker).read().strip()}).")
+            notice = "secretguard: using built-in checks only (Gitleaks setup failed)."
         else:
             kw = {"creationflags": 0x00000208} if os.name == "nt" else {"start_new_session": True}
             subprocess.Popen([sys.executable, os.path.abspath(__file__), "--setup", "--quiet"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
-            print("secretguard: setting up gitleaks (one time, in the background). Built-in checks are active meanwhile.")
-    return selftest(True)
+            notice = "secretguard: setting up Gitleaks in the background. Built-in checks are active."
+    status = selftest(True)
+    if status:
+        notice = "secretguard: scanner health check failed. Run the self-test for details."
+    if notice:
+        print(json.dumps({"systemMessage": notice}) if codex else notice)
+    return 0 if codex else status
+
+
+def check_output(ev, codex):
+    tool = ev.get("tool_name", "")
+    response = ev.get("tool_response")
+    mcp = tool.startswith("mcp__")
+    if not codex and tool not in {"Bash", "PowerShell", "Read"} and not mcp:
+        return
+    hit = scan(*_strings(response))
+    if not hit:
+        return
+    reason = f"SecretGuard withheld a tool result containing a possible secret ({hit})."
+    if codex:
+        print(json.dumps({"decision": "block", "reason": reason}))
+        return
+    if mcp:
+        key = "updatedMCPToolOutput"
+        result = [{"type": "text", "text": reason}]
+    elif tool == "Read":
+        key = "updatedToolOutput"
+        result = {"type": "text", "file": {"filePath": "[withheld]", "content": reason,
+                                          "numLines": 1, "startLine": 1, "totalLines": 1}}
+    elif isinstance(response, dict):
+        key = "updatedToolOutput"
+        result = {"stdout": reason, "stderr": "", "interrupted": bool(response.get("interrupted")),
+                  "isImage": False}
+    else:
+        key = "updatedToolOutput"
+        result = reason
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", key: result}}))
 
 
 def main():
+    if os.environ.get("SECRETGUARD_OFF") == "1" and "--selftest" not in sys.argv and "--setup" not in sys.argv:
+        sys.exit(0)
     if "--session-start" in sys.argv:
-        sys.exit(session_start())
+        sys.exit(session_start("--codex" in sys.argv))
     if "--setup" in sys.argv:
         sys.exit(setup("--quiet" in sys.argv))
     if "--selftest" in sys.argv:
         sys.exit(selftest("--quiet" in sys.argv))
-    if os.environ.get("SECRETGUARD_OFF") == "1":
-        sys.exit(0)
     try:
-        ev = json.load(sys.stdin)
+        ev = json.load(sys.stdin.buffer)
+        if ev.get("hook_event_name") == "PostToolUse":
+            check_output(ev, "--codex" in sys.argv)
+            return
         res = decide(ev)
-    except Exception as e:  # never brick the session on our own bug; selftest/fuzz surface breakage
-        print(f"secretguard: internal error, NOT checked: {e}", file=sys.stderr)
+    except Exception:
+        print("secretguard: internal error; check did not complete", file=sys.stderr)
         sys.exit(1)
     if res:
         print(f"secretguard blocked this ({res[0]}): {res[1]}. Set SECRETGUARD_OFF=1 to bypass deliberately.", file=sys.stderr)

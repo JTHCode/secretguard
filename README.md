@@ -1,6 +1,6 @@
 # secretguard
 
-**A safety net that stops your AI coding assistant from seeing or leaking your passwords and API keys.**
+**Local checks for accidental credential exposure in Claude Code and Codex.**
 
 Works with Claude Code and Codex.
 
@@ -21,7 +21,7 @@ A leaked key can mean someone else running up your cloud bill, reading your cust
 
 ## What secretguard does
 
-secretguard sits quietly in the background and checks everything going in and out of your assistant. If it spots a secret, it **stops the action** and tells you why, in one sentence. Then you fix it and carry on.
+SecretGuard scans submitted prompts and supported tool inputs. A detected secret blocks the action. On supported tool results, SecretGuard can withhold the result before it reaches the model.
 
 It blocks:
 
@@ -30,7 +30,8 @@ It blocks:
 | Secrets in your messages | Pasting a log that contains `ghp_...` (a GitHub token) |
 | Secrets in code the assistant writes or commands it runs | Writing `AWS_KEY = "AKIA..."` into a file |
 | Reading your secret files | `.env`, SSH keys, `~/.aws/credentials` |
-| Secrets about to be committed | A saved settings file that contains a password |
+| Secrets in settings selected by supported Git commands | A staged settings file that contains a password |
+| Secrets in supported tool results | A shell command prints a credential in its output |
 
 It is smart about tricks too. Secrets that have been disguised (split into pieces, scrambled with base64, spelled out in hex) get decoded before they are checked, so a sneaky command does not slip through by accident.
 
@@ -41,7 +42,7 @@ Things it deliberately lets through: writing to your `.env` file (that is normal
 - **Set it and forget it.** Install once. After that it only speaks up when something is actually wrong.
 - **It protects you from the assistant and from yourself.** Mistakes happen when you are tired or in a hurry.
 - **It checks itself.** Most safety tools just claim to work. secretguard includes a built-in test that attacks its own rules with about 600 disguised fake secrets, and tells you if any get through. A guard that quietly stops working is worse than no guard, so it also warns you at the start of each session if something is wrong.
-- **Same protection in both tools.** One plugin, Claude Code and Codex.
+- **Local hooks for both tools.** Result coverage depends on the client and the installed version.
 - **Nothing leaves your computer.** Everything is checked locally. No accounts, no uploads.
 - **Free and open source.** It is built on [gitleaks](https://github.com/gitleaks/gitleaks), a well-known open source secret scanner.
 
@@ -60,6 +61,8 @@ Everything else sets itself up. The first time you start a session, secretguard 
 ## Install
 
 ### Claude Code (terminal or desktop app)
+
+The plugin manifest and local hook setup are tested with Claude Code 2.1.336. Update older clients before installing.
 
 Open Claude Code and run these two commands, one at a time:
 
@@ -97,23 +100,25 @@ Python is already available on the Claude web environment.
 
 ### Codex (terminal or desktop app)
 
-Codex plugin support is newer and still changing, so the most reliable method is to add the hooks yourself. It takes about two minutes.
+The Windows hook setup is tested with Codex CLI 0.174.0. On Windows, the non-interactive hook did not run in our test with Codex CLI 0.133.0. Use a current client and verify that a synthetic credential is stopped before relying on the hook.
 
 1. Put the `secretguard` folder somewhere permanent, for example `~/tools/secretguard`.
-2. Open (or create) the file `~/.codex/hooks.json` and add this, replacing the path with your real one:
+2. Open (or create) the file `~/.codex/hooks.json` and add this, replacing the path with your real one. Use a Python 3 installation on Windows that provides `py -3`.
 
    ```json
    {
      "hooks": {
        "UserPromptSubmit": [
-         { "hooks": [ { "type": "command", "command": "sh /ABSOLUTE/PATH/secretguard/scripts/run.sh" } ] }
+         { "hooks": [ { "type": "command", "command": "sh \"/ABSOLUTE/PATH/secretguard/scripts/run.sh\" --codex", "command_windows": "py -3 \"C:/ABSOLUTE/PATH/secretguard/scripts/guard.py\" --codex" } ] }
        ],
        "PreToolUse": [
-         { "matcher": "Bash|Read|Write|Edit|apply_patch",
-           "hooks": [ { "type": "command", "command": "sh /ABSOLUTE/PATH/secretguard/scripts/run.sh" } ] }
+         { "hooks": [ { "type": "command", "command": "sh \"/ABSOLUTE/PATH/secretguard/scripts/run.sh\" --codex", "command_windows": "py -3 \"C:/ABSOLUTE/PATH/secretguard/scripts/guard.py\" --codex" } ] }
+       ],
+       "PostToolUse": [
+         { "hooks": [ { "type": "command", "command": "sh \"/ABSOLUTE/PATH/secretguard/scripts/run.sh\" --codex", "command_windows": "py -3 \"C:/ABSOLUTE/PATH/secretguard/scripts/guard.py\" --codex" } ] }
        ],
        "SessionStart": [
-         { "hooks": [ { "type": "command", "command": "sh /ABSOLUTE/PATH/secretguard/scripts/run.sh --session-start" } ] }
+         { "hooks": [ { "type": "command", "command": "sh \"/ABSOLUTE/PATH/secretguard/scripts/run.sh\" --codex --session-start", "command_windows": "py -3 \"C:/ABSOLUTE/PATH/secretguard/scripts/guard.py\" --codex --session-start" } ] }
        ]
      }
    }
@@ -148,21 +153,24 @@ It tries about 600 disguised fake secrets and prints something like `caught: 571
 
 **4. See it in action.** Ask your assistant to `cat .env`. It should be stopped with a short explanation.
 
+**5. Run the regression tests.** Run `python -m unittest discover -s tests -v`. Install the pinned Gitleaks build first to also test scanner health and malformed configuration handling.
+
 ## What it cannot do
 
 No tool is perfect, and we would rather you know where the gaps are:
 
 - **A determined attacker can still win.** Secrets that are built up piece by piece while a command runs (for example, joining two variables together) cannot be spotted by reading the text.
-- **It checks what goes in, not what comes back.** If a command prints a secret, secretguard cannot erase it from the assistant's view after the fact.
-- **It does not watch every tool.** Connected tools (MCP) and web access are not covered yet.
-- **Windows:** needs Python 3 (`python3`, `python` or `py`) and a `sh` shell, which comes with Git for Windows.
+- **Tool result coverage depends on the host.** Claude Code hooks request replacement for flagged Bash, PowerShell, Read, and connected MCP tool results. Codex hooks request replacement for tools that emit a supported `PostToolUse` event. Web access and other tools outside that coverage can still expose data.
+- **Output filtering happens after tool execution.** It cannot undo writes or network calls, and the host can record original results before a hook replaces them.
+- **Git checks focus on settings files.** Use a repository secret scanner to check the rest of the index and the commit history.
+- **Windows:** Claude Code needs Python 3 and Git for Windows. The bundled Codex hooks use the Python launcher directly.
 - **It is a safety net, not a substitute for good habits.** Keep secrets in environment variables or a secret manager, and rotate any key you think leaked.
 
 ## What it runs, sends and fetches
 
 Plain answers, for anyone deciding whether to trust it:
 
-- **Runs:** three hooks (when you send a message, before a tool runs, and when a session starts). They run `scripts/run.sh`, which starts `scripts/guard.py`. Both are short, readable, unminified code in this repository, and `guard.py` uses only Python's standard library. If gitleaks is present, `guard.py` also runs it on the text being checked.
+- **Runs:** hooks on prompt submission, before and after supported tools run, and at session start. They invoke `scripts/guard.py` directly or through `scripts/run.sh`. The guard uses Python's standard library and calls Gitleaks when available. A scanner error leaves the built-in checks active and produces a diagnostic.
 - **Sends:** nothing. Your prompts, commands and files are never uploaded anywhere. There is no telemetry and no account.
 - **Fetches:** one file, once: the gitleaks release for your system (see "Before you install"), from `github.com` and `release-assets.githubusercontent.com`. It is verified against a SHA-256 written in `guard.py` and discarded on a mismatch.
 - **Writes:** only inside the plugin's own data folder: the downloaded gitleaks, and a small note if the download failed. It never edits your files, your project, or Claude's permission settings.
@@ -176,4 +184,4 @@ Plain answers, for anyone deciding whether to trust it:
 
 ## Status
 
-Version 0.3, MIT licensed. Tested with the built-in attack suite and Claude's plugin validator. The Codex setup follows OpenAI's documentation but has not yet been tested on a live Codex install, and the Claude web setup has not been tested in a live web session. Reports and fixes welcome.
+Version 0.3, MIT licensed. The regression tests exercise the guard independently of the host. Verify hook activation in the client you plan to use, especially after changing its configuration or upgrading. Reports and fixes welcome.

@@ -6,5 +6,5 @@
     "name": "JTHCode",
     "url": "https://github.com/JTHCode"
   },
-  "hooks": "./hooks/hooks.json"
+  "hooks": "./hooks/codex.json"
 }
