@@ -7,9 +7,9 @@ Modes: (default) hook; --selftest [--quiet] health check; --session-start (Sessi
 --setup [--quiet] download gitleaks now.
 """
 import base64, binascii, codecs, hashlib, io, json, os, platform, re, shutil, subprocess, sys
-import tarfile, time, unicodedata, urllib.parse, urllib.request, zipfile
+import fnmatch, shlex, tarfile, time, unicodedata, urllib.parse, urllib.request, zipfile
 
-from paths import SENSITIVE, env_guide, git_settings, safe_file_operation, sensitive_path, shell_words
+from paths import SENSITIVE, command_segments, env_guide, git_settings, safe_file_operation, sensitive_path, shell_words
 
 # gitleaks is downloaded once, from the official release, only if it is not already installed.
 # Pinned version + SHA-256 (from the release's own checksums file); a mismatch is refused.
@@ -28,11 +28,12 @@ PACK = {
     "aws-key": r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
     "github-token": r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})\b",
     "anthropic-key": r"\bsk-ant-[A-Za-z0-9_\-]{20,}",
-    "openai-key": r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{32,}",
+    "openai-key": r"\bsk-(?:proj-)?(?=[A-Za-z0-9_\-]*[A-Z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{32,}",
     "slack-token": r"\bxox[abprs]-[A-Za-z0-9-]{20,}",
     "stripe-key": r"\b[sr]k_live_[A-Za-z0-9]{20,}",
     "google-key": r"\bAIza[0-9A-Za-z_\-]{35}\b",
     "private-key": r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[ \t]*(?:\r?\n[+ \t]*)?[A-Za-z0-9+/]{16,}",
+    "private-key-embedded": r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]{0,200}?(?:MII[A-Za-z0-9+/]{8}|MC4C|MHcC|b3BlbnNzaC1rZXktdjE|Proc-Type:)",
     "jwt": r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
 }
 PACK = {k: re.compile(v) for k, v in PACK.items()}
@@ -57,14 +58,14 @@ def _strings(o):
 
 def _decode_escapes(t):
     t = re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), t)
-    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), t)
+    return re.sub(r"\\0?([0-7]{3})", lambda m: chr(int(m[1], 8)), t)
 
 
 def variants(text):
     """Return distinct de-obfuscated views of text. Undoes the cheap bypasses; not runtime assembly."""
     v = {text}
     t = unicodedata.normalize("NFKC", text)
-    t = re.sub(r"[​-‏⁠﻿]", "", t)
+    t = "".join(c for c in t if unicodedata.category(c) not in ("Cf", "Mn", "Me"))
     v.add(t)
     t = _decode_escapes(t)
     v.add(t)
@@ -72,6 +73,8 @@ def variants(text):
     v.add(t)
     t = re.sub(r"\$\{?IFS[^}\s]*\}?", " ", t)
     v.add(t)
+    t = re.sub(r"\$(?=')", "", t)                  # $'..' ANSI-C quoting
+    t = re.sub(r"""['"`]\s*(?:[+.,]|\}\s*\$\{)?\s*['"`]""", "", t)  # 'ab' + 'cd', "ab" "cd", ${'ab'}${'cd'}
     t = re.sub(r"""['"\\`]""", "", t)          # AK''IA..., A\K\I\A...
     v.add(t)
     v.add(re.sub(r"\s+", "", t))                  # line-wrapped / space-split
@@ -130,8 +133,19 @@ def _unsigned_jwt(match):
         return False
 
 
+_PREFIX = re.compile(r"^(?:AKIA|ASIA|gh[pousr]_|github_pat_|sk-ant-(?:api\d\d-)?|sk-(?:proj-)?|xox[abprs]-|[sr]k_live_|AIza)")
+_FILLER = re.compile(r"[xX*0.]{8,}|[a-z]+(?:[-_][a-z]+){2,}")
+
+
+def _placeholder(m):
+    body = _PREFIX.sub("", m[0])
+    return "[placeholder]" if _FILLER.fullmatch(body) or (m[0][:4] == "AKIA" and body.endswith("EXAMPLE")) else m[0]
+
+
 def _ignore_fixtures(text):
     text = FIXTURE_MARKERS.sub('[placeholder]', text)
+    for name in ("aws-key", "github-token", "anthropic-key", "openai-key", "slack-token", "stripe-key"):
+        text = PACK[name].sub(_placeholder, text)
     return PACK['jwt'].sub(lambda m: '[unsigned JWT]' if _unsigned_jwt(m) else m[0], text)
 
 
@@ -159,7 +173,7 @@ def scan(*texts):
 
 _RUNNERS = re.compile(r"\b(?:sh|bash|zsh|dash|ksh|python[\d.]*|node|nodejs|ruby|perl|php|source|eval|exec)\b")
 _HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
-_WRITE_TARGET = re.compile(r"(?:>>?|\btee(?:[ \t]+-a)?)[ \t]*[\"']?" + SENSITIVE.pattern)
+_WRITE_TARGET = re.compile(r"(?:(?<!<)>>?|\btee(?:[ \t]+-a)?)[ \t]*[\"']?" + SENSITIVE.pattern)
 
 
 def _inert(cmd):
@@ -167,7 +181,9 @@ def _inert(cmd):
     not run or expanded, write targets (`>> .env`), and echo/printf of plain text."""
     def heredoc(m):
         head = cmd[cmd.rfind("\n", 0, m.start()) + 1:m.start()]
-        run = _RUNNERS.search(head) or "$(" in m[3] or "`" in m[3]
+        seg = re.split(r"[|;&(]", head)[-1].strip()
+        writer = re.match(r"(?:cat|tee)\b", seg) and "|" not in m[0].split("\n", 1)[0]
+        run = not writer or _RUNNERS.search(head) or "$(" in m[3] or "`" in m[3]
         return m[0] if run else cmd_marker
     cmd_marker = "<heredoc>"
     cmd = _HEREDOC.sub(heredoc, cmd)
@@ -177,8 +193,23 @@ def _inert(cmd):
     return cmd
 
 
+_GLOB = re.compile(r"[\w./~$-]*[*?\[][\w./~$*?\[\]-]*")
+_DOT_SECRETS = (".env", ".env.local", ".env.production", ".npmrc", ".netrc", ".pgpass", ".git-credentials", ".pypirc", ".envrc")
+
+
+def _glob_hits_secret(view):
+    for tok in _GLOB.findall(view):
+        base = tok.rsplit("/", 1)[-1]
+        names = _DOT_SECRETS if base.startswith(".") else ("id_rsa", "id_ed25519", "id_ecdsa") if ".ssh" in tok else ()
+        if any(fnmatch.fnmatchcase(n, base) for n in names):
+            return True
+    return False
+
+
 def _bash_mentions_sensitive(cmd, cwd):
     cmd = _inert(cmd)
+    if any(_glob_hits_secret(view) for view in variants(cmd)):
+        return True
     return any(sensitive_path(m.group(0), cwd) for view in variants(cmd) for m in SENSITIVE.finditer(view))
 
 
@@ -191,8 +222,10 @@ def decide(ev):
     if event != "PreToolUse":
         return None
     ti = ev.get("tool_input") or {}
-    path = ti.get("file_path") or ti.get("path") or ""
+    path = str(ti.get("file_path") or ti.get("path") or ti.get("notebook_path") or "")
     cwd = ev.get("cwd")
+    if tool == "Grep" and (sensitive_path(path, cwd) or sensitive_path(str(ti.get("glob") or ""), cwd)):
+        return "sensitive-file", f"searching {os.path.basename(path) or ti.get('glob')} would expose its secrets to the model"
     if tool in FILE_TOOLS:
         if sensitive_path(path, cwd):
             if tool == "Read":
@@ -203,14 +236,22 @@ def decide(ev):
             return None  # writing a secrets file is normal; don't scan its content
     cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
     if cmd and tool in {"Bash", "PowerShell"}:
-        words = shell_words(cmd)
-        if not safe_file_operation(words, cwd) and _bash_mentions_sensitive(cmd, cwd):
+        segs = command_segments(cmd)
+        if segs is None:  # pipes, substitutions, heredocs: judge the whole text
+            segs = [shell_words(cmd)]
+            risky = [] if safe_file_operation(segs[0], cwd) else [cmd]
+        else:  # `a && b; c`: one harmless step must not taint the others
+            risky = [shlex.join(s) for s in segs if not safe_file_operation(s, cwd)]
+        if risky and _bash_mentions_sensitive("\n".join(risky), cwd):
             return "sensitive-file", "this command touches a secrets file (.env, ssh key, credentials); run it yourself instead"
-        if len(words) > 1 and words[0] == "git" and words[1] in {"add", "commit", "push"}:
-            for filename, content in git_settings(cwd, words):
-                hit = scan(content)
-                if hit:
-                    return hit, f"Git settings file {filename} contains a possible secret"
+        for words in segs:
+            if len(words) > 1 and words[0] == "git" and words[1] in {"add", "commit", "push"}:
+                for filename, content in git_settings(cwd, words):
+                    if content is None:
+                        return "sensitive-file", f"this would record the secrets file {filename} in Git; ignore or unstage it"
+                    hit = scan(content)
+                    if hit:
+                        return hit, f"Git settings file {filename} contains a possible secret"
     hit = scan(*_strings(ti))
     return (hit, "tool input contains a possible secret; use an env var or secret manager instead") if hit else None
 
@@ -309,12 +350,15 @@ def check_output(ev, codex):
     tool = ev.get("tool_name", "")
     response = ev.get("tool_response")
     mcp = tool.startswith("mcp__")
-    if not codex and tool not in {"Bash", "PowerShell", "Read"} and not mcp:
+    if not codex and tool not in {"Bash", "PowerShell", "Read", "Grep", "WebFetch"} and not mcp:
         return
     hit = scan(*_strings(response))
-    if not hit:
-        return
-    reason = f"SecretGuard withheld a tool result containing a possible secret ({hit})."
+    if hit:
+        _withhold(tool, response, f"SecretGuard withheld a tool result containing a possible secret ({hit}).", codex)
+
+
+def _withhold(tool, response, reason, codex):
+    mcp = tool.startswith("mcp__")
     if codex:
         print(json.dumps({"decision": "block", "reason": reason}))
         return
@@ -325,7 +369,7 @@ def check_output(ev, codex):
         key = "updatedToolOutput"
         result = {"type": "text", "file": {"filePath": "[withheld]", "content": reason,
                                           "numLines": 1, "startLine": 1, "totalLines": 1}}
-    elif isinstance(response, dict):
+    elif isinstance(response, dict) and tool in {"Bash", "PowerShell"}:
         key = "updatedToolOutput"
         result = {"stdout": reason, "stderr": "", "interrupted": bool(response.get("interrupted")),
                   "isImage": False}
@@ -344,15 +388,22 @@ def main():
         sys.exit(setup("--quiet" in sys.argv))
     if "--selftest" in sys.argv:
         sys.exit(selftest("--quiet" in sys.argv))
+    raw = sys.stdin.buffer.read()
     try:
-        ev = json.load(sys.stdin.buffer)
+        ev = json.loads(raw)
         if ev.get("hook_event_name") == "PostToolUse":
             check_output(ev, "--codex" in sys.argv)
             return
         res = decide(ev)
     except Exception:
-        print("secretguard: internal error; check did not complete", file=sys.stderr)
-        sys.exit(1)
+        # Fail closed: an unchecked call or result could carry a secret.
+        if b'"PostToolUse"' in raw:
+            m = re.search(rb'"tool_name"\s*:\s*"([^"]{1,200})"', raw)
+            tool = m[1].decode("utf-8", "replace") if m else ""
+            _withhold(tool, None, "SecretGuard could not check this tool result, so it was withheld.", "--codex" in sys.argv)
+            return
+        print("secretguard: internal error; blocked to be safe", file=sys.stderr)
+        sys.exit(2)
     if res:
         print(f"secretguard blocked this ({res[0]}): {res[1]}. Set SECRETGUARD_OFF=1 to bypass deliberately.", file=sys.stderr)
         sys.exit(2)

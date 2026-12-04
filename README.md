@@ -39,8 +39,8 @@ SecretGuard scans submitted prompts and supported tool inputs, and blocks the ac
 |---|---|
 | Secrets in your messages | Pasting a log that contains `ghp_...` |
 | Secrets in code the assistant writes or commands it runs | Writing `AWS_KEY = "AKIA..."` into a file |
-| Reads of secret files | `.env`, SSH keys, `~/.aws/credentials` |
-| Secrets in settings files picked up by supported Git commands | A staged settings file containing a password |
+| Reads and searches of secret files | `.env`, SSH keys, `~/.aws/credentials`, `.git-credentials`, private `*.pem`/`*.key` |
+| Secrets files, and secrets in settings files, picked up by supported Git commands | `git add -A` with an un-ignored `.env` |
 | Secrets in supported tool results | A command that prints a credential |
 
 Disguised secrets (split into pieces, base64, hex) are decoded before checking.
@@ -146,15 +146,15 @@ If something harmless is blocked, the message names the rule that fired. You can
 SecretGuard is a safety net, not a substitute for good habits. Keep secrets in environment variables or a secret manager, and rotate any key you think leaked.
 
 - **Determined attackers can win.** Secrets assembled while a command runs (e.g. joining two variables) cannot be spotted by reading the text.
-- **Result coverage depends on the host.** Claude Code hooks can replace flagged Bash, PowerShell, Read, and connected MCP results. Codex hooks can replace results for tools that emit a supported `PostToolUse` event. Web access and other tools outside that coverage can still expose data.
-- **Output filtering runs after execution.** It cannot undo writes or network calls, and the host may record original results before a hook replaces them.
-- **Git checks focus on settings files.** Use a repository secret scanner for the rest of the index and commit history.
+- **Result coverage depends on the host.** Claude Code hooks can replace flagged Bash, PowerShell, Read, Grep, WebFetch, and connected MCP results. Codex hooks can replace results for tools that emit a supported `PostToolUse` event. Other tools outside that coverage can still expose data.
+- **Output filtering runs after execution.** It cannot undo writes or network calls, and the host may record original results before a hook replaces them. Output scanning matches known secret formats, so a secret that a command reshapes (for example with `tr` or `xxd`) can get through.
+- **Git checks focus on settings and secrets files.** Use a repository secret scanner for the rest of the index and commit history.
 
 ---
 
 ## Privacy and network use
 
-- **Runs:** hooks on prompt submit, before and after supported tools, and at session start, via `scripts/guard.py` (directly or through `scripts/run.sh`). It uses only Python's standard library, plus gitleaks when available. If the scanner errors, built-in checks stay active and a diagnostic is shown.
+- **Runs:** hooks on prompt submit, before and after supported tools, and at session start, via `scripts/guard.py` (directly or through `scripts/run.sh`). It uses only Python's standard library, plus gitleaks when available. If gitleaks errors, built-in checks stay active and a diagnostic is shown. If the guard itself fails, it blocks the call or withholds the result rather than letting it through.
 - **Sends:** nothing. No uploads, telemetry, or accounts.
 - **Fetches:** the gitleaks release described under [Install](#install), from `github.com` and `release-assets.githubusercontent.com`.
 - **Writes:** only inside the plugin's data folder (the gitleaks binary, and a small note if the download failed). It never edits your files, project, or Claude's permission settings.

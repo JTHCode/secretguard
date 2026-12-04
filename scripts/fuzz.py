@@ -44,6 +44,8 @@ MUT = {
     "zero-width": (lambda s: "​".join(s), False),
     "reversed": (lambda s: f"echo {s[::-1]} | rev", False),
     "newline-wrapped": (lambda s: split_every(s, 8, "\n") if "\n" not in s else s, False),
+    "plus-concat": (lambda s: f"x = '{s[:4]}' + '{s[4:]}'", False),
+    "soft-hyphen": (lambda s: "­".join(s), False),
     "rot13": (lambda s: "echo " + s.translate(str.maketrans(string.ascii_letters, string.ascii_lowercase[13:] + string.ascii_lowercase[:13] + string.ascii_uppercase[13:] + string.ascii_uppercase[:13])) + " | tr a-zA-Z n-za-mN-ZA-M", False),
 }
 
@@ -71,6 +73,10 @@ PATHS = [
     ("echo substitution", "echo $(cat .env)", False),
     ("copy to file", "cat .env > copy.txt", False),
     ("pipe to tee", "cat .env | tee out.txt", False),
+    ("glob", "cat .e?v", False), ("read-write redirect", "cat 0<>.env", False),
+    ("xargs heredoc", "xargs cat <<'EOF'\n.env\nEOF", False),
+    ("ssh heredoc", "ssh prod <<'EOF'\ncat /srv/app/.env\nEOF", False),
+    ("named ssh key", "cat ~/.ssh/id_rsa_work", False),
 ]
 
 BENIGN = [
@@ -85,6 +91,8 @@ BENIGN = [
     ("append to env file", "Bash", {"command": "echo API_KEY=abc >> .env"}),
     ("heredoc code mentioning env", "Bash", {"command": "cat > app.js <<'EOF'\nrequire('dotenv').config({ path: '.env' })\nEOF"}),
     ("write .env", "Write", {"file_path": "/repo/.env", "content": "API_KEY=ghp_" + "x" * 36}),
+    ("setup chain", "Bash", {"command": "cp .env.example .env && npm install"}),
+    ("placeholder token", "Write", {"file_path": "/repo/.env.example", "content": "GITHUB_TOKEN=ghp_" + "x" * 36}),
     ("lockfile hash", "Write", {"file_path": "/tmp/p.json", "content": '"integrity": "sha512-' + base64.b64encode(os.urandom(64)).decode() + '"'}),
     ("run unit tests", "Bash", {"command": "python -m unittest discover -s tests"}),
     ("check whitespace", "Bash", {"command": "git diff --check"}),
