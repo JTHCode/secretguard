@@ -1,112 +1,95 @@
 # SecretGuard
 
-**Local checks for accidental credential exposure in Claude Code and Codex.**
+**Local checks that stop accidental credential leaks in Claude Code and Codex.**
 
-Works with Claude Code and Codex.
+Free, open source (MIT), and nothing leaves your computer.
+
+## Contents
+
+- [Why it exists](#why-it-exists)
+- [What it does](#what-it-does)
+- [Install](#install)
+- [Verify it works](#verify-it-works)
+- [Configuration](#configuration)
+- [Limitations](#limitations)
+- [Privacy and network use](#privacy-and-network-use)
+- [Status](#status)
 
 ---
 
-## The problem
+## Why it exists
 
-When you use an AI coding assistant, it can read your files, run commands, and see whatever you paste into the chat. That is what makes it useful. It is also how secrets leak.
+An AI coding assistant reads your files, runs commands, and sees whatever you paste. That is also how secrets leak:
 
-Things that really happen:
+- It opens `.env` "to understand the project" and now holds every password.
+- You click "Don't ask again" on a command containing a password. The password is saved in a settings file, which you then commit to GitHub.
+- It writes a key straight into your code and you push it.
+- You paste an error message that contains your API key.
 
-- The assistant opens your `.env` file "to understand the project" and now has every password in it.
-- You click "Don't ask again" on a command that had a password in it. The password gets saved in a settings file. You commit that file to GitHub. Now it is public.
-- The assistant writes a key straight into your code, and you push it without noticing.
-- - You paste an error message into the chat and it has your API key in it.
+A leaked key can mean a surprise cloud bill, exposed customer data, or a hijacked account, plus rotating every key afterward.
 
-A leaked key can mean someone else running up your cloud bill, reading your customers' data, or taking over your accounts. Cleaning it up means rotating every key and hoping nobody used them in the meantime.
+---
 
-## What secretguard does
+## What it does
 
-SecretGuard scans submitted prompts and supported tool inputs. A detected secret blocks the action. On supported tool results, SecretGuard can withhold the result before it reaches the model.
+SecretGuard scans submitted prompts and supported tool inputs, and blocks the action when it finds a secret. On supported tool results it can withhold the result before the model sees it.
 
-It blocks:
-
-| What | Example |
+| It blocks | Example |
 |---|---|
-| Secrets in your messages | Pasting a log that contains `ghp_...` (a GitHub token) |
+| Secrets in your messages | Pasting a log that contains `ghp_...` |
 | Secrets in code the assistant writes or commands it runs | Writing `AWS_KEY = "AKIA..."` into a file |
-| Reading your secret files | `.env`, SSH keys, `~/.aws/credentials` |
-| Secrets in settings selected by supported Git commands | A staged settings file that contains a password |
-| Secrets in supported tool results | A shell command prints a credential in its output |
+| Reads of secret files | `.env`, SSH keys, `~/.aws/credentials` |
+| Secrets in settings files picked up by supported Git commands | A staged settings file containing a password |
+| Secrets in supported tool results | A command that prints a credential |
 
-It is smart about tricks too. Secrets that have been disguised (split into pieces, scrambled with base64, spelled out in hex) get decoded before they are checked, so a sneaky command does not slip through by accident.
+Disguised secrets (split into pieces, base64, hex) are decoded before checking.
 
-Things it deliberately lets through: writing to your `.env` file (that is normal), reading `.env.example` (it has no real secrets), and everyday commands like `git status` or `npm test`.
-
-## Why you will like it
-
-- **Set it and forget it.** Install once. After that it only speaks up when something is actually wrong.
-- **It protects you from the assistant and from yourself.** Mistakes happen when you are tired or in a hurry.
-- **Local hooks for both tools.** Result coverage depends on the client and the installed version.
-- **Nothing leaves your computer.** Everything is checked locally. No accounts, no uploads.
-- **Free and open source.** It is built on [gitleaks](https://github.com/gitleaks/gitleaks), a well-known open source secret scanner.
-
-## Before you install
-
-You only need **Python 3**, which most computers already have. Check with `python3 --version`.
-
-Everything else sets itself up. The first time you start a session, secretguard quietly downloads [gitleaks](https://github.com/gitleaks/gitleaks) (a well-known open source secret scanner) in the background, so you get the broadest checking without installing anything by hand. Until the download finishes, and if it can't download for any reason, secretguard keeps protecting you with its built-in checks.
-
-**What gets downloaded, exactly:** one file, gitleaks 8.30.0, from the official `github.com/gitleaks/gitleaks` releases page, over HTTPS, one time. It is checked against a fingerprint (SHA-256) that is written into secretguard's code, and if it doesn't match, it is thrown away. It is saved in the plugin's own data folder and nowhere else. Already have gitleaks installed? secretguard uses yours and downloads nothing. Don't want any download? Set `SECRETGUARD_NO_DOWNLOAD=1`.
-
-> The plugin lives at https://github.com/JTHCode/secretguard. The steps below use that address. Installing from a folder on your own computer? Use the folder path instead.
+**Deliberately allowed:** writing to `.env`, reading `.env.example`, and everyday commands like `git status` or `npm test`.
 
 ---
 
 ## Install
 
-### Claude Code (terminal or desktop app)
+**Requirements:** Python 3 (check with `python3 --version`). Nothing else.
 
-The plugin manifest and local hook setup are tested with Claude Code 2.1.336. Update older clients before installing.
+**gitleaks:** on first session start, SecretGuard downloads [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.0 for broader coverage. Until then, or if the download fails, built-in checks stay active.
+- One file, one time, over HTTPS from the official `github.com/gitleaks/gitleaks` releases.
+- Verified against a SHA-256 in SecretGuard's code and discarded on mismatch.
+- Saved only in the plugin's data folder.
+- Already have gitleaks? SecretGuard uses yours. To skip the download, set `SECRETGUARD_NO_DOWNLOAD=1`.
 
-Open Claude Code and run these two commands, one at a time:
+### Claude Code (terminal or desktop)
+
+Tested with Claude Code 2.1.336; update older clients first. Run these one at a time:
 
 ```
 /plugin marketplace add JTHCode/secretguard
 /plugin install secretguard@secretguard-local
 ```
 
-Using a folder on your own computer instead of GitHub? Use the folder path:
-
-```
-/plugin marketplace add /full/path/to/secretguard
-```
-
-Restart Claude Code, or start a new session. You are done.
+To install from a local folder, use `/plugin marketplace add /full/path/to/secretguard`. Then restart Claude Code or start a new session.
 
 ### Claude Code on the web
 
-## For all projects:
-1. Click the Plugins option on the side menu.
-2. Click Add -> Add marketplace -> Add from repository.
-3. Paste in the link for this GitHub repo.
-4. Click sync.
+**All projects:** open **Plugins** in the side menu, then **Add → Add marketplace → Add from repository**, paste this repo's link, and click **Sync**.
 
-## For specific projects:
+**One project:** add this to `.claude/settings.json` and commit it. Every web session on the project then loads the plugin.
 
-1. In the project you work on, create or edit the file `.claude/settings.json` and add:
+```json
+{
+  "extraKnownMarketplaces": {
+    "secretguard-local": { "source": { "source": "github", "repo": "JTHCode/secretguard" } }
+  },
+  "enabledPlugins": { "secretguard@secretguard-local": true }
+}
+```
 
-   ```json
-   {
-     "extraKnownMarketplaces": {
-       "secretguard-local": { "source": { "source": "github", "repo": "JTHCode/secretguard" } }
-     },
-     "enabledPlugins": { "secretguard@secretguard-local": true }
-   }
-   ```
-2. Commit that file. Every web session on that project now loads the plugin.
-3. That's it. The first session downloads gitleaks by itself. If your cloud environment blocks `github.com` downloads, secretguard still works with its built-in checks and tells you so at the start of the session. To get the full checks, allow `github.com` in your environment's network settings.
+Python is already available on the web environment. If your environment blocks `github.com`, SecretGuard falls back to built-in checks and says so at session start; allow `github.com` in the network settings for full coverage.
 
-Python is already available on the Claude web environment.
+### Codex (terminal or desktop)
 
-### Codex (terminal or desktop app)
-
-1. Put the `secretguard` folder somewhere permanent, for example `~/tools/secretguard`.
-2. Open (or create) the file `~/.codex/hooks.json` and add this, replacing the path with your real one. Use a Python 3 installation on Windows that provides `py -3`.
+1. Put the `secretguard` folder somewhere permanent, such as `~/tools/secretguard`.
+2. Add the following to `~/.codex/hooks.json`, replacing `/ABSOLUTE/PATH` with your real path. On Windows, use a Python 3 install that provides `py -3`.
 
    ```json
    {
@@ -126,62 +109,59 @@ Python is already available on the Claude web environment.
      }
    }
    ```
-3. **Approve it.** Codex asks you to review and trust new hooks before they run. In the terminal, type `/hooks`. In the desktop app, use **Review hooks** (or Settings, then Hooks). If you skip this step, the guard will not be active.
+3. **Approve the hooks.** Codex will not run them until you do: type `/hooks` in the terminal, or use **Review hooks** (or Settings → Hooks) in the desktop app.
 
-If your version of Codex supports installing plugins directly, you can use the folder as a plugin instead.
+If your Codex version supports plugins, you can install the folder as a plugin instead.
 
 ---
 
-## Check that it works
+## Verify it works
 
-**1. Quick check.** In a terminal, from the secretguard folder:
+Run from the secretguard folder.
 
-```
-sh scripts/run.sh --selftest
-```
+| Check | How | Expected |
+|---|---|---|
+| Quick check | `sh scripts/run.sh --selftest` | `secretguard: ok (gitleaks + built-in checks)`. If it says "built-in checks only", run `sh scripts/run.sh --setup` to fetch gitleaks. |
+| Attack test | `python3 scripts/fuzz.py` | About 600 disguised fake secrets, e.g. `caught: 571   BYPASSES: 0`. Any bypass is listed. |
+| Via your assistant | Say: *"Run the secretguard-fuzz skill."* | Same attack test, run for you. |
+| Live | Ask your assistant to `cat .env` | Blocked with a short explanation. |
+| Regression tests | `python -m unittest discover -s tests -v` | All pass. Install the pinned gitleaks first to also test scanner health and malformed-config handling. |
 
-You should see `secretguard: ok (gitleaks + built-in checks)`. If it says "built-in checks only", gitleaks has not been downloaded yet; run `sh scripts/run.sh --setup` to fetch it now.
+---
 
-**2. Try to fool it.** Run the built-in attack test:
+## Configuration
 
-```
-python3 scripts/fuzz.py
-```
+| Setting | Effect |
+|---|---|
+| `SECRETGUARD_OFF=1` | Disable for one session. |
+| `SECRETGUARD_NO_DOWNLOAD=1` | Never download gitleaks; use built-in checks (or your own gitleaks). |
 
-It tries about 600 disguised fake secrets and prints something like `caught: 571   BYPASSES: 0`. If anything gets through, it shows you exactly what.
+If something harmless is blocked, the message names the rule that fired. You can run the command yourself in your own terminal.
 
-**3. Ask your assistant to do it.** In either tool, just say: *"Run the secretguard-fuzz skill."*
+---
 
-**4. See it in action.** Ask your assistant to `cat .env`. It should be stopped with a short explanation.
+## Limitations
 
-**5. Run the regression tests.** Run `python -m unittest discover -s tests -v`. Install the pinned Gitleaks build first to also test scanner health and malformed configuration handling.
+SecretGuard is a safety net, not a substitute for good habits. Keep secrets in environment variables or a secret manager, and rotate any key you think leaked.
 
-## What it cannot do
+- **Determined attackers can win.** Secrets assembled while a command runs (e.g. joining two variables) cannot be spotted by reading the text.
+- **Result coverage depends on the host.** Claude Code hooks can replace flagged Bash, PowerShell, Read, and connected MCP results. Codex hooks can replace results for tools that emit a supported `PostToolUse` event. Web access and other tools outside that coverage can still expose data.
+- **Output filtering runs after execution.** It cannot undo writes or network calls, and the host may record original results before a hook replaces them.
+- **Git checks focus on settings files.** Use a repository secret scanner for the rest of the index and commit history.
 
-No tool is perfect, and we would rather you know where the gaps are:
+---
 
-- **A determined attacker can still win.** Secrets that are built up piece by piece while a command runs (for example, joining two variables together) cannot be spotted by reading the text.
-- **Tool result coverage depends on the host.** Claude Code hooks request replacement for flagged Bash, PowerShell, Read, and connected MCP tool results. Codex hooks request replacement for tools that emit a supported `PostToolUse` event. Web access and other tools outside that coverage can still expose data.
-- **Output filtering happens after tool execution.** It cannot undo writes or network calls, and the host can record original results before a hook replaces them.
-- **Git checks focus on settings files.** Use a repository secret scanner to check the rest of the index and the commit history.
-- **It is a safety net, not a substitute for good habits.** Keep secrets in environment variables or a secret manager, and rotate any key you think leaked.
+## Privacy and network use
 
-## What it runs, sends and fetches
+- **Runs:** hooks on prompt submit, before and after supported tools, and at session start, via `scripts/guard.py` (directly or through `scripts/run.sh`). It uses only Python's standard library, plus gitleaks when available. If the scanner errors, built-in checks stay active and a diagnostic is shown.
+- **Sends:** nothing. No uploads, telemetry, or accounts.
+- **Fetches:** the gitleaks release described under [Install](#install), from `github.com` and `release-assets.githubusercontent.com`.
+- **Writes:** only inside the plugin's data folder (the gitleaks binary, and a small note if the download failed). It never edits your files, project, or Claude's permission settings.
 
-Plain answers, for anyone deciding whether to trust it:
+See [PRIVACY.md](PRIVACY.md). Questions and bug reports: [issue tracker](https://github.com/JTHCode/secretguard/issues).
 
-- **Runs:** hooks on prompt submission, before and after supported tools run, and at session start. They invoke `scripts/guard.py` directly or through `scripts/run.sh`. The guard uses Python's standard library and calls Gitleaks when available. A scanner error leaves the built-in checks active and produces a diagnostic.
-- **Sends:** nothing. Your prompts, commands and files are never uploaded anywhere. There is no telemetry and no account.
-- **Fetches:** one file, once: the gitleaks release for your system (see "Before you install"), from `github.com` and `release-assets.githubusercontent.com`. It is verified against a SHA-256 written in `guard.py` and discarded on a mismatch.
-- **Writes:** only inside the plugin's own data folder: the downloaded gitleaks, and a small note if the download failed. It never edits your files, your project, or Claude's permission settings.
-- **Privacy and support:** see [PRIVACY.md](PRIVACY.md). Questions and bug reports go to the [issue tracker](https://github.com/JTHCode/secretguard/issues).
-
-## Tuning
-
-- **Turn it off for one session on purpose:** set `SECRETGUARD_OFF=1`.
-- **No automatic download:** set `SECRETGUARD_NO_DOWNLOAD=1` and secretguard uses its built-in checks (or your own gitleaks, if you have one).
-- **Blocked something harmless?** It tells you which rule fired. You can run the command yourself in your own terminal.
+---
 
 ## Status
 
-Version 0.3, MIT licensed. The regression tests exercise the guard independently of the host. Verify hook activation in the client you plan to use, especially after changing its configuration or upgrading. Reports and fixes welcome.
+Version 0.3, MIT licensed. The regression tests exercise the guard independently of the host, so verify hook activation in the client you use, especially after changing its configuration or upgrading. Reports and fixes welcome.
