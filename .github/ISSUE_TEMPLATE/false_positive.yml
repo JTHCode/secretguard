@@ -1,0 +1,64 @@
+name: Something harmless was blocked
+description: SecretGuard blocked a command, file write, read, or result that holds no secret.
+title: "False positive: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks, these reports are the most useful way to improve SecretGuard.
+        **Use made-up values only.** Never paste a real key, token, password, or `.env` file, even an old one.
+        If SecretGuard **missed** a secret, that is a security report: use the private form linked on the new-issue page instead.
+  - type: dropdown
+    id: tool
+    attributes:
+      label: What was blocked or withheld?
+      options:
+        - A command (Bash / PowerShell)
+        - A file write or edit
+        - A file read
+        - A search (Grep)
+        - A web fetch or search
+        - A tool result
+        - A prompt I submitted
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: The command, file content, or result
+      description: The smallest example that still gets blocked. Replace anything sensitive with made-up values of the same shape.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: SecretGuard's message
+      description: Paste the block or "withheld" message, including the rule name in brackets.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is this harmless?
+      description: For example "the file is a public certificate" or "the text only describes the token format".
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: SecretGuard version, host and version (Claude Code or Codex), and operating system.
+      placeholder: SecretGuard 0.4.0, Claude Code 2.1.337, macOS 15
+    validations:
+      required: true
+  - type: checkboxes
+    id: fake
+    attributes:
+      label: Check
+      options:
+        - label: Everything above uses made-up values, and no real secret is included.
+          required: true

@@ -65,10 +65,12 @@ Tested with Claude Code 2.1.336; update older clients first. Run these one at a 
 
 ```
 /plugin marketplace add JTHCode/secretguard
-/plugin install secretguard@secretguard-local
+/plugin install secretguard@secretguard
 ```
 
 To install from a local folder, use `/plugin marketplace add /full/path/to/secretguard`. Then restart Claude Code or start a new session.
+
+**Upgrading from 0.3 or earlier:** the marketplace was renamed from `secretguard-local` to `secretguard`. Run `/plugin marketplace remove secretguard-local`, then the two commands above. In a project's `.claude/settings.json`, replace `secretguard-local` with `secretguard` in both places. SecretGuard downloads Gitleaks again once, because the plugin's data folder name changes too.
 
 ### Claude Code on the web
 
@@ -79,9 +81,9 @@ To install from a local folder, use `/plugin marketplace add /full/path/to/secre
 ```json
 {
   "extraKnownMarketplaces": {
-    "secretguard-local": { "source": { "source": "github", "repo": "JTHCode/secretguard" } }
+    "secretguard": { "source": { "source": "github", "repo": "JTHCode/secretguard" } }
   },
-  "enabledPlugins": { "secretguard@secretguard-local": true }
+  "enabledPlugins": { "secretguard@secretguard": true }
 }
 ```
 
@@ -183,4 +185,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing instructions.
 
 ## Status
 
-Version 0.3, MIT licensed. The regression tests exercise the guard independently of the host, so verify hook activation in the client you use, especially after changing its configuration or upgrading. Reports and fixes welcome.
+Version 0.4, MIT licensed. The regression tests exercise the guard independently of the host, so verify hook activation in the client you use, especially after changing its configuration or upgrading. Reports and fixes welcome.
