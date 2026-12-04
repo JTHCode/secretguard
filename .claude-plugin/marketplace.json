@@ -12,7 +12,8 @@
       "author": {
         "name": "JTHCode",
         "url": "https://github.com/JTHCode"
-      }
+      },
+      "version": "0.3.0"
     }
   ],
   "description": "Secret scrubbing and self-testing for Claude Code and Codex"

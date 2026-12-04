@@ -158,6 +158,16 @@ No tool is perfect, and we would rather you know where the gaps are:
 - **Windows:** needs Python 3 (`python3`, `python` or `py`) and a `sh` shell, which comes with Git for Windows.
 - **It is a safety net, not a substitute for good habits.** Keep secrets in environment variables or a secret manager, and rotate any key you think leaked.
 
+## What it runs, sends and fetches
+
+Plain answers, for anyone deciding whether to trust it:
+
+- **Runs:** three hooks (when you send a message, before a tool runs, and when a session starts). They run `scripts/run.sh`, which starts `scripts/guard.py`. Both are short, readable, unminified code in this repository, and `guard.py` uses only Python's standard library. If gitleaks is present, `guard.py` also runs it on the text being checked.
+- **Sends:** nothing. Your prompts, commands and files are never uploaded anywhere. There is no telemetry and no account.
+- **Fetches:** one file, once: the gitleaks release for your system (see "Before you install"), from `github.com` and `release-assets.githubusercontent.com`. It is verified against a SHA-256 written in `guard.py` and discarded on a mismatch.
+- **Writes:** only inside the plugin's own data folder: the downloaded gitleaks, and a small note if the download failed. It never edits your files, your project, or Claude's permission settings.
+- **Privacy and support:** see [PRIVACY.md](PRIVACY.md). Questions and bug reports go to the [issue tracker](https://github.com/JTHCode/secretguard/issues).
+
 ## Tuning
 
 - **Turn it off for one session on purpose:** set `SECRETGUARD_OFF=1`.
@@ -166,4 +176,4 @@ No tool is perfect, and we would rather you know where the gaps are:
 
 ## Status
 
-Early version (0.2.1, MIT licensed). Tested with the built-in attack suite and Claude's plugin validator. The Codex setup follows OpenAI's documentation but has not yet been tested on a live Codex install, and the Claude web setup has not been tested in a live web session. Reports and fixes welcome.
+Version 0.3, MIT licensed. Tested with the built-in attack suite and Claude's plugin validator. The Codex setup follows OpenAI's documentation but has not yet been tested on a live Codex install, and the Claude web setup has not been tested in a live web session. Reports and fixes welcome.
