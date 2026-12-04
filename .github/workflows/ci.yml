@@ -30,8 +30,10 @@ jobs:
     env:
       SECRETGUARD_NO_DOWNLOAD: '1'
       PYTHONUTF8: '1'
-      CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/secretguard-ci
     steps:
+      - name: Isolate plugin data
+        shell: bash
+        run: echo "CLAUDE_PLUGIN_DATA=$RUNNER_TEMP/secretguard-ci" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -53,8 +55,10 @@ jobs:
     timeout-minutes: 15
     env:
       PYTHONUTF8: '1'
-      CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/secretguard-gitleaks
     steps:
+      - name: Isolate plugin data
+        shell: bash
+        run: echo "CLAUDE_PLUGIN_DATA=$RUNNER_TEMP/secretguard-gitleaks" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
