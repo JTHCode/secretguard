@@ -13,6 +13,7 @@ Free, open source (MIT), and nothing leaves your computer.
 - [Configuration](#configuration)
 - [Limitations](#limitations)
 - [Privacy and network use](#privacy-and-network-use)
+- [Contributing](#contributing)
 - [Status](#status)
 
 ---
@@ -159,6 +160,24 @@ SecretGuard is a safety net, not a substitute for good habits. Keep secrets in e
 - **Writes:** only inside the plugin's data folder (the gitleaks binary, and a small note if the download failed). It never edits your files, project, or Claude's permission settings.
 
 See [PRIVACY.md](PRIVACY.md). Questions and bug reports: [issue tracker](https://github.com/JTHCode/secretguard/issues).
+
+---
+
+## Contributing
+
+Contributions are welcome! Start with the [contribution guide](CONTRIBUTING.md), browse [good first issues](https://github.com/JTHCode/secretguard/labels/good%20first%20issue), or propose an improvement in the issue tracker. Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+### Codebase overview
+
+| Path | Role |
+|---|---|
+| `scripts/guard.py` | Secret detection, hook handling, scanner setup and health checks |
+| `scripts/paths.py` | Sensitive-file and Git settings checks |
+| `scripts/run.sh` and `hooks/` | Hook launchers and host configuration |
+| `.claude-plugin/` and `.codex-plugin/` | Plugin manifests |
+| `scripts/fuzz.py`, `skills/`, and `tests/` | Synthetic credential fuzzing, assistant skill, and regression tests |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing instructions.
 
 ---
 

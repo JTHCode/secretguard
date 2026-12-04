@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Regression (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.11'
+          - os: ubuntu-latest
+            python: '3.13'
+          - os: macos-latest
+            python: '3.13'
+          - os: windows-latest
+            python: '3.13'
+    env:
+      SECRETGUARD_NO_DOWNLOAD: '1'
+      PYTHONUTF8: '1'
+      CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/secretguard-ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Self-test
+        run: python scripts/guard.py --selftest
+      - name: Validate hook and plugin JSON
+        run: python -c "import json; from pathlib import Path; paths = [*Path('hooks').glob('*.json'), *Path('.claude-plugin').glob('*.json'), *Path('.codex-plugin').glob('*.json')]; assert paths; [json.loads(p.read_text(encoding='utf-8')) for p in paths]"
+      - name: Fuzz tests
+        run: python scripts/fuzz.py --seed 1
+
+  gitleaks:
+    name: Gitleaks integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/secretguard-gitleaks
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: Set up scanner using plugin checksum verification
+        run: python scripts/guard.py --setup
+      - name: Verify scanner is available
+        run: python -c "import sys; sys.path.insert(0, 'scripts'); import guard; assert guard._exe(), 'Gitleaks is not installed'"
+      - name: Self-test
+        run: python scripts/guard.py --selftest
+      - name: Regression tests with Gitleaks
+        run: python -m unittest discover -s tests -v
+
+  ci:
+    name: CI gate
+    if: ${{ always() }}
+    needs: [regression, gitleaks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all test jobs to pass
+        env:
+          REGRESSION: ${{ needs.regression.result }}
+          GITLEAKS: ${{ needs.gitleaks.result }}
+        run: test "$REGRESSION" = success && test "$GITLEAKS" = success
