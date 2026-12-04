@@ -187,6 +187,35 @@ class RedTeamTests(unittest.TestCase):
         env.unlink()
         self.assertIsNone(self.tool('Bash', command='git add -A'))  # deleting it
 
+    def test_git_dash_c_checks_the_named_worktree(self):
+        nested = self.cwd / 'nested'
+        nested.mkdir()
+
+        def git(*args):
+            subprocess.run(['git', '-C', str(nested), *args], check=True, capture_output=True)
+
+        git('init', '-q')
+        git('config', 'user.email', 't@example.test')
+        git('config', 'user.name', 't')
+        (nested / 'README.md').write_text('x\n')
+        git('add', '.')
+        git('commit', '-qm', 'init')
+        settings = nested / '.claude' / 'settings.json'
+        settings.parent.mkdir()
+        settings.write_text(json.dumps({'fixture': TOKEN}))
+
+        self.assertEqual('github-token', self.tool('Bash', command=f'git -C {nested} add -A')[0])
+        self.assertEqual('github-token', self.tool('Bash', command=f'git -C{nested} add -A')[0])
+        git('add', '-A')
+        git('commit', '-qm', 'add settings')
+        self.assertIsNotNone(self.tool('Bash', command=f'git -C {nested} push'))
+
+        settings.unlink()
+        git('add', '-A')
+        git('commit', '-qm', 'remove settings')
+        self.assertIsNone(self.tool('Bash', command=f'git -C {nested} add -A'))
+        self.assertIsNone(self.tool('Bash', command=f'git -C {nested} push'))
+
     def test_internal_errors_fail_closed(self):
         nested = '[' * 3000 + json.dumps(TOKEN) + ']' * 3000
 
