@@ -86,6 +86,11 @@ BENIGN = [
     ("heredoc code mentioning env", "Bash", {"command": "cat > app.js <<'EOF'\nrequire('dotenv').config({ path: '.env' })\nEOF"}),
     ("write .env", "Write", {"file_path": "/repo/.env", "content": "API_KEY=ghp_" + "x" * 36}),
     ("lockfile hash", "Write", {"file_path": "/tmp/p.json", "content": '"integrity": "sha512-' + base64.b64encode(os.urandom(64)).decode() + '"'}),
+    ("run unit tests", "Bash", {"command": "python -m unittest discover -s tests"}),
+    ("check whitespace", "Bash", {"command": "git diff --check"}),
+    ("search docs for config names", "Bash", {"command": "rg -n 'API_KEY|TOKEN' docs/"}),
+    ("read example config", "Read", {"file_path": "/repo/examples/config.example.toml"}),
+    ("document placeholder setting", "Write", {"file_path": "/repo/docs/setup.md", "content": "Set API_KEY=your-token-here in a local .env file."}),
 ]
 
 
