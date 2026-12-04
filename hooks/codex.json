@@ -2,12 +2,12 @@
   "hooks": {
     "UserPromptSubmit": [
       { "hooks": [
-        { "type": "command", "command": "sh \"$PLUGIN_ROOT/scripts/run.sh\" --codex", "command_windows": "py -3 \"$env:PLUGIN_ROOT/scripts/guard.py\" --codex", "timeout": 30 }
+        { "type": "command", "command": "sh \"$PLUGIN_ROOT/scripts/run.sh\" --codex", "command_windows": "py -3 \"$env:PLUGIN_ROOT/scripts/guard.py\" --codex; exit $LASTEXITCODE", "timeout": 30 }
       ] }
     ],
     "PreToolUse": [
       { "hooks": [
-        { "type": "command", "command": "sh \"$PLUGIN_ROOT/scripts/run.sh\" --codex", "command_windows": "py -3 \"$env:PLUGIN_ROOT/scripts/guard.py\" --codex", "timeout": 30 }
+        { "type": "command", "command": "sh \"$PLUGIN_ROOT/scripts/run.sh\" --codex", "command_windows": "py -3 \"$env:PLUGIN_ROOT/scripts/guard.py\" --codex; exit $LASTEXITCODE", "timeout": 30 }
       ] }
     ],
     "PostToolUse": [
