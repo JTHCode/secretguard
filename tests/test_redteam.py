@@ -79,6 +79,35 @@ class RedTeamTests(unittest.TestCase):
                 self.assertEqual([type(v) for v in response.values()], [type(v) for v in result.values()])
                 self.assertIn('withheld', json.dumps(result))
 
+    def grep_output(self, content, mode='content', path=None):
+        event = {'tool_name': 'Grep', 'cwd': str(self.cwd), 'tool_input': {'pattern': 'x', 'path': path or str(self.cwd)},
+                 'tool_response': {'mode': mode, 'numFiles': 1, 'filenames': [], 'content': content, 'numLines': 1}}
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            guard.check_output(event, False)
+        return output.getvalue()
+
+    def test_grep_results_from_secrets_files(self):
+        fake = ''.join(['Tr0ub4dor', '-correct', '-horse-91'])
+        withheld = [
+            f'{self.cwd}/.env:2:DATABASE_URL=postgres://app:{fake}@db:5432/app',
+            f'{self.cwd}/src/app.py:1:import os\n{self.cwd}/config/prod.env-3-SMTP_PASS={fake}',
+            f'{self.cwd}/.envrc:REDIS_URL=redis://:{fake}@cache:6379',
+            'C:\\r\\certs\\server.key:2:' + BODY[1],
+            '\n'.join(f'{i}:{TOKEN[i * 8 - 8:i * 8]}' for i in range(1, 6)),  # a token split over numbered lines
+            '\n'.join(f'notes.txt:{i}:{TOKEN[i * 8 - 8:i * 8]}' for i in range(1, 6)),
+        ]
+        for content in withheld:
+            with self.subTest(content=content):
+                output = self.grep_output(content)
+                self.assertIn('withheld', output)
+                self.assertNotIn(fake, output)
+        (self.cwd / 'settings.yaml').write_text('tls.key: /etc/tls/server.key\n')
+        self.assertEqual('', self.grep_output(f'{self.cwd}/.env\n{self.cwd}/certs/server.key', 'files_with_matches'))
+        self.assertEqual('', self.grep_output(f'{self.cwd}/.env:3', 'count'))
+        self.assertEqual('', self.grep_output('tls.key: /etc/tls/server.key', path='settings.yaml'))
+        self.assertEqual('', self.grep_output(f'{self.cwd}/.env.example:2:DATABASE_URL=postgres://localhost/app\n'
+                                              f'{self.cwd}/src/db.py:7:url = os.environ["DATABASE_URL"]  # see .env: local only'))
+
     def test_words_run_together_are_not_tokens(self):
         prefix = 'gh' + chr(112) + '_'
         self.allowed('Write', [

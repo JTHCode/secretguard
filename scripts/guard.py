@@ -61,6 +61,9 @@ def _decode_escapes(t):
     return re.sub(r"\\0?([0-7]{3})", lambda m: chr(int(m[1], 8)), t)
 
 
+_GREP_PREFIX = re.compile(r"(?m)^(?:[^\n]*?[:-])?\d+[:-]")
+
+
 def variants(text, squeezed=None):
     """Return distinct de-obfuscated views of text. Undoes the cheap bypasses; not runtime assembly.
     Views made by deleting whitespace are also added to `squeezed`, since they can glue prose into a token."""
@@ -79,10 +82,11 @@ def variants(text, squeezed=None):
     t = re.sub(r"""['"\\`]""", "", t)          # AK''IA..., A\K\I\A...
     v.add(t)
     joined = re.sub(r"\s+", "", t)                # line-wrapped / space-split
-    if joined != t:
-        v.add(joined)
+    unprefixed = re.sub(r"\s+", "", _GREP_PREFIX.sub("", t))  # the same, for Grep output with line numbers
+    for view in {joined, unprefixed} - {t}:
+        v.add(view)
         if squeezed is not None:
-            squeezed.add(joined)
+            squeezed.add(view)
     v.add(t[::-1])                                # echo <reversed> | rev
     v.add(codecs.encode(t, "rot13"))              # echo <scrambled> | tr a-zA-Z n-za-mN-ZA-M
     for base in list(v):
@@ -367,9 +371,32 @@ def check_output(ev, codex):
     mcp = tool.startswith("mcp__")
     if not codex and tool not in {"Bash", "PowerShell", "Read", "Grep", "WebFetch"} and not mcp:
         return
+    source = _grep_secret_source(response, ev) if tool == "Grep" else ""
+    if source:
+        _withhold(tool, response, f"SecretGuard withheld a Grep result with lines from a secrets file ({source}). "
+                  "Search again with a path or glob that leaves it out.", codex)
+        return
     hit = scan(*_strings(response))
     if hit:
         _withhold(tool, response, f"SecretGuard withheld a tool result containing a possible secret ({hit}).", codex)
+
+
+# The file each Grep content line came from: `path:N:`, `path-N-` (context) or `path:` (no line numbers).
+_GREP_SOURCE = re.compile(r"^((?:[A-Za-z]:[\\/])?.+?)(?:[:-]\d+[:-]|:)", re.M)
+
+
+def _grep_secret_source(response, ev):
+    """Name of a secrets file whose lines are in a Grep result, else ''. File names alone are not secret."""
+    cwd, path = ev.get("cwd"), (ev.get("tool_input") or {}).get("path")
+    if (not isinstance(response, dict) or response.get("mode") in ("files_with_matches", "count")
+            or (isinstance(path, str) and os.path.isfile(os.path.join(cwd or ".", path)))):
+        return ""  # a single file has no path prefix on its lines, and its path was checked before the search
+    content = response.get("content")
+    names = set(_GREP_SOURCE.findall(content)) if isinstance(content, str) else set()
+    for name in sorted(names):
+        if sensitive_path(name.strip(), cwd):
+            return name.replace("\\", "/").rsplit("/", 1)[-1]
+    return ""
 
 
 def _same_shape(value, reason):

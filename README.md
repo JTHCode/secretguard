@@ -39,7 +39,7 @@ SecretGuard scans submitted prompts and supported tool inputs, and blocks the ac
 |---|---|
 | Secrets in your messages | Pasting a log that contains `ghp_...` |
 | Secrets in code the assistant writes or commands it runs | Writing `AWS_KEY = "AKIA..."` into a file |
-| Reads and searches of secret files | `.env`, SSH keys, `~/.aws/credentials`, `.git-credentials`, private `*.pem`/`*.key` |
+| Reads and searches of secret files, including a search of a folder that holds one | `.env`, SSH keys, `~/.aws/credentials`, `.git-credentials`, private `*.pem`/`*.key` |
 | Secrets files, and secrets in settings files, picked up by supported Git commands | `git add -A` with an un-ignored `.env` |
 | Secrets in supported tool results | A command that prints a credential |
 
