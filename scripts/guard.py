@@ -61,8 +61,9 @@ def _decode_escapes(t):
     return re.sub(r"\\0?([0-7]{3})", lambda m: chr(int(m[1], 8)), t)
 
 
-def variants(text):
-    """Return distinct de-obfuscated views of text. Undoes the cheap bypasses; not runtime assembly."""
+def variants(text, squeezed=None):
+    """Return distinct de-obfuscated views of text. Undoes the cheap bypasses; not runtime assembly.
+    Views made by deleting whitespace are also added to `squeezed`, since they can glue prose into a token."""
     v = {text}
     t = unicodedata.normalize("NFKC", text)
     t = "".join(c for c in t if unicodedata.category(c) not in ("Cf", "Mn", "Me"))
@@ -77,7 +78,11 @@ def variants(text):
     t = re.sub(r"""['"`]\s*(?:[+.,]|\}\s*\$\{)?\s*['"`]""", "", t)  # 'ab' + 'cd', "ab" "cd", ${'ab'}${'cd'}
     t = re.sub(r"""['"\\`]""", "", t)          # AK''IA..., A\K\I\A...
     v.add(t)
-    v.add(re.sub(r"\s+", "", t))                  # line-wrapped / space-split
+    joined = re.sub(r"\s+", "", t)                # line-wrapped / space-split
+    if joined != t:
+        v.add(joined)
+        if squeezed is not None:
+            squeezed.add(joined)
     v.add(t[::-1])                                # echo <reversed> | rev
     v.add(codecs.encode(t, "rot13"))              # echo <scrambled> | tr a-zA-Z n-za-mN-ZA-M
     for base in list(v):
@@ -104,19 +109,22 @@ def _exe():
     return shutil.which("gitleaks") or (own if os.path.isfile(own) else None)
 
 
-def _gitleaks(blob):
+def _gitleaks(blob, accept=lambda secret: True):
     exe = _exe()
     if not exe:
         return "", ""
     try:
-        r = subprocess.run([exe, "stdin", "--no-banner", "--no-color", "--redact", "--log-level", "error",
+        r = subprocess.run([exe, "stdin", "--no-banner", "--no-color", "--log-level", "error",
                             "--exit-code", str(GL_DETECTION),
                             "--report-format", "json", "--report-path", "-"],
                            input=blob, capture_output=True, encoding="utf-8", errors="replace", timeout=20)
         if r.returncode == GL_DETECTION:
             try:
-                rule = json.loads(r.stdout)[0].get("RuleID", "gitleaks")
-            except (ValueError, IndexError, AttributeError, TypeError):
+                found = [f for f in json.loads(r.stdout) if accept(str(f.get("Secret", "")))]
+                if not found:
+                    return "", ""
+                rule = found[0].get("RuleID", "gitleaks")
+            except (ValueError, AttributeError, TypeError):
                 rule = "gitleaks"
             return (rule if isinstance(rule, str) and re.fullmatch(r"[\w-]{1,100}", rule) else "gitleaks"), ""
         return "", "" if r.returncode == 0 else f"Gitleaks exited with status {r.returncode}"
@@ -153,19 +161,26 @@ def _mask_pem_headers(view):
     return PEM_HEADER.sub(lambda m: m[0] if PEM_PAYLOAD.match(view, m.end()) else '[PEM header]', view)
 
 
+_PROSE = re.compile(r"[a-z]{12,}")
+
+
 def scan(*texts):
     """Return a rule name if any text (or a de-obfuscated view) looks like a secret, else ''.
     Each text is de-obfuscated on its own so a neighbouring field can't glue onto it."""
     if not any(texts):
         return ""
-    views = set()
+    views, squeezed = set(), set()
     for t in texts:
-        views |= variants(_ignore_fixtures(t))
+        views |= variants(_ignore_fixtures(t), squeezed)
+    strict = views - squeezed
+    # A match that exists only once whitespace is deleted must not read like words run together.
+    # shortcut: a real token that is space-split and has 12+ lowercase letters in a row slips past; rare by chance.
+    real = lambda secret: not _PROSE.search(secret) or any(secret in view for view in strict)
     for view in views:
         for name, rx in PACK.items():
-            if rx.search(view):
+            if any(view in strict or real(m[0]) for m in rx.finditer(view)):
                 return name
-    hit, error = _gitleaks("\n".join(sorted(_mask_pem_headers(view) for view in views)))
+    hit, error = _gitleaks("\n".join(sorted(_mask_pem_headers(view) for view in views)), real)
     if error:
         print(f"secretguard: {error}; only built-in checks completed", file=sys.stderr)
     return hit
@@ -357,6 +372,17 @@ def check_output(ev, codex):
         _withhold(tool, response, f"SecretGuard withheld a tool result containing a possible secret ({hit}).", codex)
 
 
+def _same_shape(value, reason):
+    """Keep keys, numbers and enum-like words; every other string becomes the notice and lists are emptied."""
+    if isinstance(value, dict):
+        return {k: _same_shape(v, reason) for k, v in value.items()}
+    if isinstance(value, list):
+        return []
+    if isinstance(value, str) and not re.fullmatch(r"[a-z_]{1,20}", value):
+        return reason
+    return value
+
+
 def _withhold(tool, response, reason, codex):
     mcp = tool.startswith("mcp__")
     if codex:
@@ -369,11 +395,16 @@ def _withhold(tool, response, reason, codex):
         key = "updatedToolOutput"
         result = {"type": "text", "file": {"filePath": "[withheld]", "content": reason,
                                           "numLines": 1, "startLine": 1, "totalLines": 1}}
-    elif isinstance(response, dict) and tool in {"Bash", "PowerShell"}:
+    elif tool in {"Bash", "PowerShell"}:
         key = "updatedToolOutput"
-        result = {"stdout": reason, "stderr": "", "interrupted": bool(response.get("interrupted")),
-                  "isImage": False}
+        result = {"stdout": reason, "stderr": "", "isImage": False,
+                  "interrupted": bool(isinstance(response, dict) and response.get("interrupted"))}
+    elif isinstance(response, dict):  # Grep, WebFetch: Claude Code ignores a replacement of another shape
+        key = "updatedToolOutput"
+        result = _same_shape(response, reason)
     else:
+        # shortcut: another tool with a non-object result gets plain text, which Claude Code may ignore;
+        # give it its own shape here if such a tool is ever hooked.
         key = "updatedToolOutput"
         result = reason
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", key: result}}))
