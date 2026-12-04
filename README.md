@@ -6,16 +6,16 @@ Works with Claude Code and Codex.
 
 ---
 
-## The problem, in plain English
+## The problem
 
 When you use an AI coding assistant, it can read your files, run commands, and see whatever you paste into the chat. That is what makes it useful. It is also how secrets leak.
 
 Things that really happen:
 
-- You paste an error message into the chat and it has your API key in it.
 - The assistant opens your `.env` file "to understand the project" and now has every password in it.
 - You click "Don't ask again" on a command that had a password in it. The password gets saved in a settings file. You commit that file to GitHub. Now it is public.
 - The assistant writes a key straight into your code, and you push it without noticing.
+- - You paste an error message into the chat and it has your API key in it.
 
 A leaked key can mean someone else running up your cloud bill, reading your customers' data, or taking over your accounts. Cleaning it up means rotating every key and hoping nobody used them in the meantime.
 
@@ -41,7 +41,6 @@ Things it deliberately lets through: writing to your `.env` file (that is normal
 
 - **Set it and forget it.** Install once. After that it only speaks up when something is actually wrong.
 - **It protects you from the assistant and from yourself.** Mistakes happen when you are tired or in a hurry.
-- **It checks itself.** Most safety tools just claim to work. secretguard includes a built-in test that attacks its own rules with about 600 disguised fake secrets, and tells you if any get through. A guard that quietly stops working is worse than no guard, so it also warns you at the start of each session if something is wrong.
 - **Local hooks for both tools.** Result coverage depends on the client and the installed version.
 - **Nothing leaves your computer.** Everything is checked locally. No accounts, no uploads.
 - **Free and open source.** It is built on [gitleaks](https://github.com/gitleaks/gitleaks), a well-known open source secret scanner.
@@ -81,7 +80,13 @@ Restart Claude Code, or start a new session. You are done.
 
 ### Claude Code on the web
 
-On the web, each session runs on a fresh cloud computer, so the plugin has to be switched on for your project rather than installed by hand.
+## For all projects:
+1. Click the Plugins option on the side menu.
+2. Click Add -> Add marketplace -> Add from repository.
+3. Paste in the link for this GitHub repo.
+4. Click sync.
+
+## For specific projects:
 
 1. In the project you work on, create or edit the file `.claude/settings.json` and add:
 
@@ -99,8 +104,6 @@ On the web, each session runs on a fresh cloud computer, so the plugin has to be
 Python is already available on the Claude web environment.
 
 ### Codex (terminal or desktop app)
-
-The Windows hook setup is tested with Codex CLI 0.174.0. On Windows, the non-interactive hook did not run in our test with Codex CLI 0.133.0. Use a current client and verify that a synthetic credential is stopped before relying on the hook.
 
 1. Put the `secretguard` folder somewhere permanent, for example `~/tools/secretguard`.
 2. Open (or create) the file `~/.codex/hooks.json` and add this, replacing the path with your real one. Use a Python 3 installation on Windows that provides `py -3`.
@@ -126,8 +129,6 @@ The Windows hook setup is tested with Codex CLI 0.174.0. On Windows, the non-int
 3. **Approve it.** Codex asks you to review and trust new hooks before they run. In the terminal, type `/hooks`. In the desktop app, use **Review hooks** (or Settings, then Hooks). If you skip this step, the guard will not be active.
 
 If your version of Codex supports installing plugins directly, you can use the folder as a plugin instead.
-
-**Not supported:** Codex running in the cloud (web). As far as we can tell, personal accounts cannot run custom hooks there.
 
 ---
 
@@ -163,7 +164,6 @@ No tool is perfect, and we would rather you know where the gaps are:
 - **Tool result coverage depends on the host.** Claude Code hooks request replacement for flagged Bash, PowerShell, Read, and connected MCP tool results. Codex hooks request replacement for tools that emit a supported `PostToolUse` event. Web access and other tools outside that coverage can still expose data.
 - **Output filtering happens after tool execution.** It cannot undo writes or network calls, and the host can record original results before a hook replaces them.
 - **Git checks focus on settings files.** Use a repository secret scanner to check the rest of the index and the commit history.
-- **Windows:** Claude Code needs Python 3 and Git for Windows. The bundled Codex hooks use the Python launcher directly.
 - **It is a safety net, not a substitute for good habits.** Keep secrets in environment variables or a secret manager, and rotate any key you think leaked.
 
 ## What it runs, sends and fetches
