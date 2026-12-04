@@ -1,6 +1,6 @@
 {
   "name": "secretguard",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Stops Claude Code from seeing or leaking your passwords and API keys, and fuzzes its own rules to prove they hold.",
   "author": {
     "name": "JTHCode",

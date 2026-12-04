@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: SecretGuard missed a secret, or can be bypassed
+    url: https://github.com/JTHCode/secretguard/security/advisories/new
+    about: Report it privately, with made-up values only. See SECURITY.md.

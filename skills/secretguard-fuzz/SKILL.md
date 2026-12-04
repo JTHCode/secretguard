@@ -6,7 +6,7 @@ description: Test whether secretguard's secret-blocking hooks can be tricked. Us
 Use the installed plugin's root for its scripts and its persistent data directory for Gitleaks. Preserve an existing `CLAUDE_PLUGIN_DATA` or `PLUGIN_DATA` value. If neither is set, resolve the data directory for the active host and set its variable in the shell used for both commands.
 
 - **Claude Code** uses `CLAUDE_PLUGIN_DATA`. If Claude Code substituted `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_PLUGIN_ROOT}` when loading this skill, use those resolved paths. Otherwise, find the plugin's data directory under `~/.claude/plugins/data/` or `$CLAUDE_CONFIG_DIR/plugins/data/` if configured. The directory name comes from the installed plugin ID with punctuation other than `-` and `_` replaced by `-`.
-- **Codex** uses `PLUGIN_DATA`. Look under `~/.codex/plugins/data/` or the configured Codex home. For `secretguard@secretguard-local` on Windows, the default is `%USERPROFILE%\.codex\plugins\data\secretguard-secretguard-local`. In PowerShell, set `$env:PLUGIN_DATA` to that directory or the directory for the actual installation.
+- **Codex** uses `PLUGIN_DATA`. Look under `~/.codex/plugins/data/` or the configured Codex home. For `secretguard@secretguard` on Windows, the default is `%USERPROFILE%\.codex\plugins\data\secretguard-secretguard`. In PowerShell, set `$env:PLUGIN_DATA` to that directory or the directory for the actual installation.
 
 If the plugin was configured directly as a hook and has no host data directory, SecretGuard uses `~/.cache/secretguard`. If the plugin root variable is absent in the shell, use the resolved absolute path to the installed plugin.
 
