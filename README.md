@@ -130,6 +130,22 @@ Run from the secretguard folder.
 | Live | Ask your assistant to `cat .env` | Blocked with a short explanation. |
 | Regression tests | `python -m unittest discover -s tests -v` | All pass. Install the pinned gitleaks first to also test scanner health and malformed-config handling. |
 
+### Troubleshooting
+
+Two different things can look like "SecretGuard is not working": an **inactive hook** (the client never runs the script) and an **unavailable optional scanner** (the hook runs, but only built-in checks are active). The first command below tells them apart.
+
+| Symptom | Likely cause | Exact check | Expected |
+|---|---|---|---|
+| Nothing is blocked after installing | Hook not approved or plugin not loaded in this session | `sh scripts/run.sh --selftest` | `secretguard: ok (...)`. This proves the script runs; if it does, the problem is client-side hook approval, not the scanner. |
+| Self-test says `built-in checks only` | gitleaks not installed yet, or the pinned download was skipped/blocked | `sh scripts/run.sh --setup` | Downloads the pinned 8.30.0 binary over HTTPS and verifies its SHA-256; after that the self-test mentions gitleaks. Set `SECRETGUARD_NO_DOWNLOAD=1` only if you install it yourself. |
+| Codex never calls the hook | Hooks not approved after editing `~/.codex/hooks.json` | `/hooks` in the terminal, or **Review hooks** in the desktop app | The four SecretGuard commands appear and are enabled. Re-approve after changing the file. |
+| Windows hook fails with "python3 not found" | Windows uses the `py -3` launcher, not `python3` | `py -3 --version` | A Python 3 version. Use the `command_windows` entries from the Codex snippet above. |
+| Unix hook fails with "sh not found" | Shell launcher missing or a different shell is configured | `sh -c 'echo ok'` | `ok`. The hook entries call `sh scripts/run.sh`. |
+| False positives after upgrading | Old plugin name still active (`secretguard-local`) | `/plugin marketplace list` | Only `secretguard` is present; remove the old marketplace as described in the upgrade note above. |
+| Fuzz test reports a bypass | A rule regressed; do not ignore it | `python3 scripts/fuzz.py --seed 1` | `BYPASSES: 0`. Any listed input is a real gap worth reporting. |
+
+All commands above were run on Linux with Python 3.14; the Windows `py -3` and client-specific `/hooks` paths are documented from the plugin configuration and were **not** executed on Windows here. Examples use only generated fake values — never paste a real credential into a check.
+
 ---
 
 ## Configuration
