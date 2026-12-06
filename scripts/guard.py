@@ -232,6 +232,25 @@ def _bash_mentions_sensitive(cmd, cwd):
     return any(sensitive_path(m.group(0), cwd) for view in variants(cmd) for m in SENSITIVE.finditer(view))
 
 
+def _git_worktree(cwd, words):
+    """Resolve `git -C <dir> ...` to the directory the Git command acts on.
+
+    Returns ``(worktree_cwd, normalized_words)``. Other commands pass through
+    unchanged so the existing Git checks keep their original behaviour.
+    """
+    if len(words) < 2 or words[0] != 'git':
+        return cwd, words
+    if words[1] == '-C' and len(words) >= 4:
+        target, rest = words[2], words[3:]
+    elif words[1].startswith('-C') and len(words[1]) > 2:
+        target, rest = words[1][2:], words[2:]
+    else:
+        return cwd, words
+    if not os.path.isabs(target):
+        target = os.path.join(cwd or '.', target)
+    return os.path.normpath(target), ['git', *rest]
+
+
 def decide(ev):
     """Return (rule, why) to block, or None to allow."""
     event, tool = ev.get("hook_event_name", ""), ev.get("tool_name", "")
@@ -264,8 +283,9 @@ def decide(ev):
         if risky and _bash_mentions_sensitive("\n".join(risky), cwd):
             return "sensitive-file", "this command touches a secrets file (.env, ssh key, credentials); run it yourself instead"
         for words in segs:
-            if len(words) > 1 and words[0] == "git" and words[1] in {"add", "commit", "push"}:
-                for filename, content in git_settings(cwd, words):
+            worktree, git_words = _git_worktree(cwd, words)
+            if len(git_words) > 1 and git_words[0] == "git" and git_words[1] in {"add", "commit", "push"}:
+                for filename, content in git_settings(worktree, git_words):
                     if content is None:
                         return "sensitive-file", f"this would record the secrets file {filename} in Git; ignore or unstage it"
                     hit = scan(content)
