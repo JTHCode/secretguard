@@ -158,6 +158,14 @@ class RedTeamTests(unittest.TestCase):
             'ssh-add ~/.ssh/id_ed25519', 'node --env-file=.env server.js', 'docker compose --env-file .env.production up -d',
             "rg -n '\\.env' src/", 'openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem',
             'mkcert -key-file key.pem -cert-file cert.pem localhost',
+            'git -C app rm --cached .env',
+            'git -C app commit -m "chore: stop tracking .env"',
+            'git -C app check-ignore -v .env',
+            'git -C app log --oneline -- .env',
+        ], 'command')
+
+        self.blocked('Bash', [
+            'git -C app show HEAD:.env',
         ], 'command')
 
     def test_git_records_secrets_files(self):

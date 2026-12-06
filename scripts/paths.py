@@ -118,6 +118,12 @@ def safe_file_operation(words, cwd):
     if not words:
         return False
     command, *args = words
+
+    if command == 'git':
+        while args and args[0] == '-C':
+            if len(args) < 2:
+                return False
+            args = args[2:]
     if command in NO_READ and (command != 'wc' or args[:1] in (['-l'], ['-c'])):
         return True
     if command in {'grep', 'rg'}:
