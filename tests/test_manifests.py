@@ -28,6 +28,17 @@ class ManifestConsistencyTest(unittest.TestCase):
         self.assertEqual(self.claude["version"], self.codex["version"])
         self.assertTrue(re.fullmatch(r"\d+\.\d+\.\d+", self.claude["version"]))
 
+    def test_marketplace_entry_matches_plugin(self):
+        marketplace = _load(".claude-plugin/marketplace.json")
+        entries = [
+            entry for entry in marketplace["plugins"]
+            if entry.get("name") == self.claude["name"]
+        ]
+        self.assertEqual(len(entries), 1)
+        entry = entries[0]
+        self.assertEqual(entry["version"], self.claude["version"])
+        self.assertEqual((ROOT / entry["source"]).resolve(), ROOT)
+
     def test_referenced_local_files_exist(self):
         references = [self.claude["icon"], self.codex["hooks"]]
         for reference in references:
