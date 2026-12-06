@@ -118,6 +118,19 @@ def safe_file_operation(words, cwd):
     if not words:
         return False
     command, *args = words
+
+    # Git accepts -C <dir> and -C<dir> before its subcommand.
+    # Skip these global options so the existing safe-command checks
+    # also recognize Git commands executed from another directory.
+    if command == 'git':
+        while args:
+            if args[0] == '-C' and len(args) >= 2:
+                args = args[2:]
+            elif args[0].startswith('-C') and len(args[0]) > 2:
+                args = args[1:]
+            else:
+                break
+
     if command in NO_READ and (command != 'wc' or args[:1] in (['-l'], ['-c'])):
         return True
     if command in {'grep', 'rg'}:

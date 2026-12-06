@@ -153,11 +153,18 @@ class RedTeamTests(unittest.TestCase):
             "grep -qxF '.env' .gitignore || echo '.env' >> .gitignore", 'test -f .env && echo exists',
             'git commit -m "chore: stop tracking .env"', 'git rm --cached .env', 'git check-ignore -v .env',
             'git ls-files --error-unmatch .env', 'git log --all --oneline -- .env',
+            'git -C app rm --cached .env',
+            'git -C app commit -m "chore: stop tracking .env"',
+            'git -C app check-ignore -v .env',
+            'git -C app log --oneline -- .env',
             'ls -la .env', "stat -c '%a' ~/.ssh/id_ed25519", 'chmod 600 ~/.ssh/id_ed25519', 'rm -f .env.local',
             'wc -l .env', 'ssh -i ~/.ssh/id_ed25519 -T git@github.com', "ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ''",
             'ssh-add ~/.ssh/id_ed25519', 'node --env-file=.env server.js', 'docker compose --env-file .env.production up -d',
             "rg -n '\\.env' src/", 'openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem',
             'mkcert -key-file key.pem -cert-file cert.pem localhost',
+        ], 'command')
+        self.blocked('Bash', [
+            'git -C app show HEAD:.env',
         ], 'command')
 
     def test_git_records_secrets_files(self):
