@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fewer false positives
+- Recognize Git's `-C` option when evaluating safe Git operations, avoiding false positives for harmless commands that mention `.env`.
+
 ## 0.4.0
 
 **Upgrading:** the Claude Code marketplace is now named `secretguard` instead of `secretguard-local`, so the plugin installs as `secretguard@secretguard`. Remove the old marketplace and add it again; see [Install](README.md#install).
